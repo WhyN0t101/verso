@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {accOf, paletteOf, roundRect, sat, spineLightness, wrapAll, wrapLines} from '../src/textures/draw';
+import {accOf, paletteOf, roundRect, sat, spineLightness, spineSize, wrapAll, wrapLines} from '../src/textures/draw';
 import type {Book} from '../src/types';
 
 /** Ten pixels per character, so widths are easy to reason about. */
@@ -76,5 +76,20 @@ describe('roundRect', () => {
     const rec = new Proxy({}, {get: (_t, k) => (..._a: unknown[]) => void calls.push(String(k))}) as unknown as CanvasRenderingContext2D;
     roundRect(rec, 0, 0, 10, 10, 2);
     expect(calls).toEqual(['beginPath', 'moveTo', 'arcTo', 'arcTo', 'arcTo', 'arcTo', 'closePath']);
+  });
+});
+
+describe('spineSize', () => {
+  it('stores a spine at under half the area it is drawn at, with the same proportions', () => {
+    for (const [w, h] of [[0.27, 1.55], [0.41, 1.9], [0.55, 2.2]] as const) {
+      const {W, H, texW, texH} = spineSize(book({w, h}));
+      expect(texW * texH).toBeLessThan((W * H) / 2);
+      expect(Math.abs(texW / texH - W / H)).toBeLessThan(0.01);
+    }
+  });
+
+  it('keeps the largest spine under 0.5 MB of GPU memory with mipmaps', () => {
+    const {texW, texH} = spineSize(book({w: 0.55, h: 2.2}));
+    expect((texW * texH * 4 * 4) / 3).toBeLessThan(0.5 * 1024 * 1024);
   });
 });

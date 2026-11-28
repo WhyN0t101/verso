@@ -82,12 +82,13 @@ export function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: 
   g.closePath();
 }
 
-function newCanvas(W: number, H: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+function newCanvas(W: number, H: number, pixelScale = 1): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
+  c.width = Math.round(W * pixelScale);
+  c.height = Math.round(H * pixelScale);
   const g = c.getContext('2d');
   if (!g) throw new Error('2D canvas unavailable');
+  g.scale(pixelScale, pixelScale);
   return [c, g];
 }
 
@@ -228,11 +229,24 @@ export function pagesCanvas(): HTMLCanvasElement {
   return c;
 }
 
+/** A spine is drawn in a space of 400 px per unit. */
+const SPINE_DRAW_PX = 400;
+/**
+ * The fraction of that space kept in the texture: 0.64 is 256 px per unit, still about one texel per screen pixel
+ * at twice the pixel ratio, and 0.41 of the GPU memory. Set it to 1 to go back to the full size.
+ */
+export const SPINE_PIXEL_SCALE = 0.64;
+
+/** Drawing size (W by H, in draw units) and stored texture size of a book's spine. */
+export function spineSize(b: Book): {W: number; H: number; texW: number; texH: number} {
+  const W = Math.round(b.w * SPINE_DRAW_PX);
+  const H = Math.round(b.h * SPINE_DRAW_PX);
+  return {W, H, texW: Math.round(W * SPINE_PIXEL_SCALE), texH: Math.round(H * SPINE_PIXEL_SCALE)};
+}
+
 export function spineCanvas(b: Book): HTMLCanvasElement {
-  const S = 400;
-  const W = Math.round(b.w * S);
-  const H = Math.round(b.h * S);
-  const [c, g] = newCanvas(W, H);
+  const {W, H} = spineSize(b);
+  const [c, g] = newCanvas(W, H, SPINE_PIXEL_SCALE);
   const look = spineLook(b);
   // The gradient moves away from the ink's colour, so shading never costs contrast.
   const drift = look.ink === 'light' ? -9 : 9;

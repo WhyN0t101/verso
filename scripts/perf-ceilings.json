@@ -1,0 +1,5 @@
+{
+  "50": {"draws": 215, "triangles": 24321, "geometries": 60, "textures": 64},
+  "200": {"draws": 503, "triangles": 37128, "geometries": 220, "textures": 130},
+  "500": {"draws": 503, "triangles": 37128, "geometries": 544, "textures": 130}
+}

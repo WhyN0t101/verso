@@ -17,6 +17,8 @@ export function generateBooks(n: number, withCovers = false): Book[] {
     const words = 1 + Math.floor(r() * 5);
     const title = `${Array.from({length: words}, () => pick(WORDS)).join(' ')} ${i + 1}`;
     const b = makeBook({title, author: pick(NAMES), genre: pick(GENRES), summary: 'Generated test book.'});
+    // makeBook gives a random id, and the id seeds how a book leans and how yellowed its pages are: a fixed one makes two loads of ?books=N identical.
+    b.id = `seed-${i + 1}`;
     b.rating = Math.floor(r() * 6);
     // Real Open Library ids, but no stored tone: this is what an imported shelf looks like.
     if (withCovers) b.cover = `/api/cover?id=${pick(COVER_IDS)}`;

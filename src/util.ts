@@ -47,25 +47,49 @@ export function downloadBlob(blob: Blob, filename: string): void {
 }
 
 let toastTimer = 0;
-/** A toast with one action button, such as Undo. It stays clickable until it fades. */
-export function toastAction(msg: string, label: string, onClick: () => void, ms = 8000): void {
+/** The action of the toast on screen, if it has one. Cleared when the toast goes or is replaced. */
+let pending: {run: () => void; undo: boolean} | null = null;
+
+/** Takes back the last delete: runs the toast action on screen only when it is an Undo. Other actions (Reload, Back up now) never run from a shortcut. Returns whether it ran. */
+export function runUndoToast(): boolean {
+  if (!pending?.undo) return false;
+  pending.run();
+  return true;
+}
+
+export interface ToastActionOptions {
+  /** This action is an Undo, so Ctrl/Cmd+Z may run it. */
+  undo?: boolean;
+  /** Value for aria-keyshortcuts on the button, for example "Control+Z". */
+  keys?: string;
+}
+
+/** A toast with one action button, such as Undo. It stays clickable until it fades. Only an `undo` action is reachable from the keyboard shortcut. */
+export function toastAction(msg: string, label: string, onClick: () => void, ms = 8000, opts: ToastActionOptions = {}): void {
   const el = $('toast');
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'toast-btn';
   btn.textContent = label;
-  btn.addEventListener('click', () => {
+  if (opts.keys) btn.setAttribute('aria-keyshortcuts', opts.keys);
+  const run = (): void => {
     el.classList.remove('show', 'action');
     clearTimeout(toastTimer);
+    pending = null;
     onClick();
-  });
+  };
+  btn.addEventListener('click', run);
+  pending = {run, undo: !!opts.undo};
   el.replaceChildren(document.createTextNode(msg + ' '), btn);
   el.classList.add('show', 'action');
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => el.classList.remove('show', 'action'), ms);
+  toastTimer = window.setTimeout(() => {
+    el.classList.remove('show', 'action');
+    pending = null;
+  }, ms);
 }
-
 export function toast(msg: string): void {
+  pending = null;
   const el = $('toast');
   el.textContent = msg;
   el.classList.remove('action');

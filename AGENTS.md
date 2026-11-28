@@ -12,11 +12,14 @@ Vite, TypeScript (strict), three.js, Vitest. Deployed as a Cloudflare Worker wit
 shared/         genre list and mapping (used by Worker and app)
 src/worker.ts   Worker: /api/search, /api/covers, /api/cover; everything else goes to ASSETS
 src/api.ts      browser client for /api/search
-src/data/       book model, storage, settings, backup/import
-src/scene/      three.js wall: shelf.ts wires loop, camera, picking, wood, wallBuild, bookTextures, bookMotion, entry, faces, plate, wall, room, assets, tint
+src/data/       book model, storage, settings, backup/import, backupReminder, viewMemory
+src/scene/      three.js wall: shelf.ts wires loop, camera, picking, wood, wallBuild, bookTextures, bookMotion, entry, faces, plate, wall, room, assets, tint, nav, shadow, quality, uploadBudget
 src/textures/   canvas drawing for spines and generated covers
 src/export/     share card drawing
-src/ui/         panel, form, export dialog, style dialog, list view
+src/ui/         panel, form, export dialog, style dialog, list view, announce
+src/errors.ts   wording for failed requests
+scripts/        perf.mjs (headless measurement) and its ceilings, dev.mjs
+.github/workflows/perf.yml  performance budget job
 public/         favicon, CC0 photo textures and optimised glTF models (CREDITS.md in each folder)
 tests/          Vitest unit tests
 docs/           design notes and plans
@@ -33,7 +36,8 @@ npm run dev:vite     # Vite alone; the app then says the Worker is not running w
 npm test             # vitest run
 npm run typecheck
 # dev only: open http://localhost:5173/?books=150 for a generated shelf (src/dev/seedBooks.ts);
-# in dev, window.__verso.stats() reports draw calls, triangles and textures;
+# in dev, window.__verso.stats() reports draw calls, triangles, textures, geometries and frame time;
+# node scripts/perf.mjs --url http://localhost:5173 --check measures 50, 200 and 500 books in headless Chrome and compares with scripts/perf-ceilings.json;
 # window.__verso.idle() is true once the frame loop sleeps, window.__verso.frames(n) steps it by hand.
 ```
 
@@ -74,7 +78,8 @@ These are never traded away for speed.
 - Pure logic (layout, parsing, mapping, sanitising, contrast) is tested in `tests/`. Rendering is checked by eye (see below), not snapshotted.
 - Tests import the constants the code uses and assert behaviour; they never copy a constant or re-implement the formula (`expect(TAP_SLOP).toBe(6)` passes when code and test drift together).
 - Text-on-colour pairs generated from a hue (card themes, spine ink, accents) have a test that sweeps every hue and asserts 4.5:1 (3:1 only for text of 24 px or more).
-- Code that decides when the frame loop wakes or sleeps is tested through the call sites with a fake scheduler, not only the loop itself. A sleep test steps to rest and asserts the pose equals the target, comparing each moving quantity; signed sums cancel.
+- Code that decides when the frame loop wakes or sleeps is tested through the call sites with a fake scheduler, not only the loop itself. A sleep test steps to rest and asserts the pose equals the target, comparing each moving quantity; signed sums cancel. Every line that keeps the loop awake has a test that fails when the line is removed (one reverted keep-awake line once left all 412 tests green).
+- Generated test shelves use fixed ids so `?books=N` loads identically every time. Tests spy on `URL.createObjectURL` instead of replacing the `URL` global.
 - A fix that cannot be tested in node (rendering, DOM, WebGL) says so in the commit body, and its logic is extracted when it can be.
 - A change to how something looks is not done until it has been seen in a browser: run `npm run dev`, load `?books=60` and `?books=500`, check the console for errors. A preset or tint (wood, theme) is checked with every preset side by side, not only the default.
 
@@ -83,6 +88,7 @@ These are never traded away for speed.
 - Sanitise on input (`sanitizeBook`, `sanitizeSettings`, `parseBackup`), not on every use.
 - Worker routes accept only what they need: fixed hosts, anchored patterns, length limits, `GET` and `HEAD`.
 - Compare an upstream content type or path with an explicit allow-list or an anchored pattern, never `startsWith` (`image/` once let `image/svg+xml` through the cover proxy). Cap a body while reading it, not after.
+- A change to `public/_headers` (CSP, `nosniff`) is checked on the production build through `wrangler dev` with the console open: the shelf, fonts, every glTF prop, the export card, a custom background and covers load without a violation. The first CSP blocked the glTF `blob:` fetches.
 - No personal data in URLs, logs or third-party requests.
 - Do not add analytics, tracking or remote fonts or scripts.
 
@@ -94,7 +100,10 @@ The shelf draws only while something moves, and an idle page must stay idle. Do 
 - Prove idle with a measurement: with the shelf untouched, `requestAnimationFrame` callbacks per second over 3 s must be 0 (`window.__verso.idle()` is true), and waking again with no input must change no pixel.
 - Draw-call ceiling today is about 500 at 500 books (503 measured with default settings, November 2026). A change that raises it or the frame time needs a reason and a measurement (`?books=500`, `window.__verso.stats()`).
 - Compare numbers only at the same state: same book count, viewport, camera and settings (the armchair and lamp setting changes triangles and textures), after spine textures settle, read several times. A shadow-pass frame or a throttled tab reads about twice the draw calls.
+- A change that leaves the counts identical claims its gain in memory or time only. When a map shrinks (shadow map, texture), report resolution as well as memory: texels per world unit at the widest supported window (the fitted shadow frustum falls from about 65 at 1280 px to 42 at 2560 px at 2048).
+- Canvas textures are stored at about one texel per screen pixel at pixel ratio 2, with the scale in one named constant (`SPINE_PIXEL_SCALE`). Model textures over 512 px need a visible reason.
 - Share geometry and materials; parts of one object that share a material are one mesh or one geometry group. Dispose what a rebuild replaces; release textures that are far from the camera.
+- The CI performance job (`scripts/perf.mjs`, `.github/workflows/perf.yml`) waits for readiness signals (`window.__verso`), not fixed sleeps, and its ceilings keep a stated headroom because they were recorded on one machine. A job that cannot be run in its CI environment says what is unverified.
 - Load heavy things on demand (models, big textures, the glTF loader). First paint must not wait on them.
 - Keep images and models small: textures sized to how big they appear (512 px for tiles), meshes compressed, assets named by content so they can cache.
 
@@ -110,7 +119,9 @@ The shelf draws only while something moves, and an idle page must stay idle. Do 
 - Everything reachable by mouse is reachable by keyboard, with a visible focus ring and a name for screen readers. The flat list view is the accessible twin of the 3D shelf: new features work there too.
 - Text keeps 4.5:1 contrast. Spine ink is chosen by that rule; keep it when changing spine drawing. Form fields style `::placeholder` explicitly; the browser default does not pass.
 - `aria-label` goes on an element that has a role (`role="img"`, `group`, `radiogroup`), never on a plain `div` or `span`. Keep live regions small.
-- Do not disable zoom. Respect `prefers-reduced-motion`.
+- Do not disable zoom. Respect `prefers-reduced-motion`. Under `pointer: coarse` every control is at least 44 px.
+- Moving focus: return it on close only when focus is still where the panel put it (inside the panel or on `body`), and never take it from a field the person is typing in. Move focus into a panel only when the keyboard or the list opened it, not a pointer click.
+- An action offered only in a timed toast (Undo) also has a keyboard route that does not depend on tabbing to it (Ctrl/Cmd+Z).
 
 ## Git
 
@@ -150,6 +161,6 @@ Optional and per developer; none is a project dependency, and none changes the r
 - [ ] `npm run typecheck`, `npm test`, `npm run build` pass.
 - [ ] New logic and fixes have tests; old stored data and backups still load. A fix with no test says why in its commit body.
 - [ ] Looked at in a browser if it is visible; no console errors; frame cost not worse.
-- [ ] Docs, `CREDITS.md` and `.dev.vars.example` updated where relevant.
+- [ ] Docs, `CREDITS.md` and `.dev.vars.example` updated where relevant; the Layout block of `README.md` and this file lists every file added.
 - [ ] No secrets, no new warnings, no unexplained dependency.
 - [ ] Commits follow `TYPE: summary`, one logical change each.
