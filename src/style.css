@@ -28,6 +28,11 @@ canvas#gl.pointer{cursor:pointer}
 .chip.on{color:var(--ink);border-color:var(--ink);background:rgba(238,231,214,.1)}
 input::placeholder,textarea::placeholder{color:var(--mute);opacity:1}
 #q:focus{border-color:var(--acc)}
+/* Previous and next match, with the count: only while a search or a status filter is on. It is not a live region; main.ts announces the count and each match. */
+#searchNav{display:none;align-items:center;gap:6px;flex-shrink:0}
+#bar:has(#q:not(:placeholder-shown)) #searchNav,#bar:has(.statuschip:not(:first-child)[aria-pressed=true]) #searchNav{display:flex}
+#searchCount{min-width:5.5em;text-align:center;font:500 13px var(--sans);color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+#searchNav .btn:disabled{opacity:.45;cursor:default}
 .btn{background:rgba(255,255,255,.07);color:var(--ink);border:1px solid var(--line);border-radius:var(--r);height:var(--ctl);padding:0 14px;font:500 14px var(--sans);cursor:pointer;white-space:nowrap}
 .btn:hover{background:rgba(255,255,255,.14)}
 .btn.primary{background:var(--acc);color:var(--on-acc);border-color:var(--acc);font-weight:600}
@@ -122,10 +127,8 @@ label.btn{display:inline-flex;align-items:center;margin:0;text-transform:none;le
 @media (max-width:480px){
   /* The brand gives way so search keeps a usable width next to the status filter. */
   .brand{display:none}
-  /* While a search or a status filter is on, the match count ("3 of 500 books") takes its own line under the filter. */
-  #bar:has(#q:not(:placeholder-shown)) .brand,#bar:has(.statuschip:not(:first-child)[aria-pressed=true]) .brand{display:block;order:6;width:100%}
-  .brand span{display:none}
-  .brand small{display:block;margin:0}
+  /* The result stepper sits on its own line under the filter, and carries the count. */
+  #searchNav{order:7;width:100%}
   #q{margin-left:0;padding:10px 12px}
 
 }

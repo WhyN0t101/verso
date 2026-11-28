@@ -19,3 +19,19 @@ describe('index.html names', () => {
     expect(tag).toMatch(/aria-label="[^"]+"/);
   });
 });
+
+describe('index.html search stepper', () => {
+  it.each([
+    ['searchPrev', 'Previous match'],
+    ['searchNext', 'Next match'],
+  ])('%s is a real button with a name', (id, name) => {
+    const tag = tagOf(id);
+    expect(tag).toMatch(/^<button /);
+    expect(tag).toContain(`aria-label="${name}"`);
+  });
+
+  it('shows the count in a plain element, not a live region, because main.ts already announces matches', () => {
+    expect(tagOf('searchCount')).not.toMatch(/aria-live|role=/);
+    expect(tagOf('searchCount')).not.toBe('');
+  });
+});
