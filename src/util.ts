@@ -47,25 +47,43 @@ export function downloadBlob(blob: Blob, filename: string): void {
 }
 
 let toastTimer = 0;
-/** A toast with one action button, such as Undo. It stays clickable until it fades. */
+/** The action of the toast on screen, if it has one: the keyboard route to Undo. Cleared when the toast goes or is replaced. */
+let pendingAction: (() => void) | null = null;
+
+/** Runs the action of the toast now on screen (Undo). Returns false when there is none. */
+export function runToastAction(): boolean {
+  const run = pendingAction;
+  if (!run) return false;
+  run();
+  return true;
+}
+
+/** A toast with one action button, such as Undo. It stays clickable until it fades, and unToastAction reaches it from the keyboard. */
 export function toastAction(msg: string, label: string, onClick: () => void, ms = 8000): void {
   const el = $('toast');
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'toast-btn';
   btn.textContent = label;
-  btn.addEventListener('click', () => {
+  const run = (): void => {
     el.classList.remove('show', 'action');
     clearTimeout(toastTimer);
+    pendingAction = null;
     onClick();
-  });
+  };
+  btn.addEventListener('click', run);
+  pendingAction = run;
   el.replaceChildren(document.createTextNode(msg + ' '), btn);
   el.classList.add('show', 'action');
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => el.classList.remove('show', 'action'), ms);
+  toastTimer = window.setTimeout(() => {
+    el.classList.remove('show', 'action');
+    pendingAction = null;
+  }, ms);
 }
 
 export function toast(msg: string): void {
+  pendingAction = null;
   const el = $('toast');
   el.textContent = msg;
   el.classList.remove('action');

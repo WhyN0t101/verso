@@ -10,6 +10,7 @@ let dom: FakeDom;
 const pagehide: (() => void)[] = [];
 beforeEach(() => {
   vi.useFakeTimers();
+  vi.resetModules(); // the panel binds its elements when the module loads, and every test has a fresh fake page
   vi.stubGlobal('window', globalThis);
   pagehide.length = 0;
   vi.stubGlobal('addEventListener', (type: string, fn: () => void) => type === 'pagehide' && pagehide.push(fn));
@@ -145,34 +146,60 @@ describe('book panel', () => {
     expect(hooks.onDelete).not.toHaveBeenCalled();
   });
 
+  /** Fake focus: focus() on an element makes it document.activeElement, like the browser; the panel contains the Close button. */
+  function focusRig() {
+    const row = new FakeElement('row');
+    const other = new FakeElement('q');
+    const close = dom.el('close');
+    dom.el('panel').children = [close];
+    const doc = document as unknown as {activeElement: FakeElement | null}; // test double: the fake document has no activeElement of its own
+    const focused: string[] = [];
+    for (const el of [row, other, close]) el.focus = () => void (doc.activeElement = el, focused.push(el.id));
+    doc.activeElement = row;
+    return {row, other, close, doc, focused};
+  }
+
   it('moves focus to the Close button on open and gives it back to the opener on close', async () => {
     const {mod} = await setup();
     mod.hidePanel();
-    const row = new FakeElement('row');
-    const focused: string[] = [];
-    row.focus = () => void focused.push('row');
-    dom.el('close').focus = () => void focused.push('close');
-    (document as unknown as {activeElement: FakeElement}).activeElement = row;
+    const {focused} = focusRig();
     mod.showPanel(makeBook({title: 'Dune'}));
     expect(focused).toEqual(['close']);
     mod.hidePanel();
     expect(focused).toEqual(['close', 'row']);
   });
 
-  it('keeps the first opener when the open book changes, and does not steal focus for shelf keyboard moves', async () => {
+  it('does not steal focus from another field the person moved to while the panel was open', async () => {
     const {mod} = await setup();
     mod.hidePanel();
-    const row = new FakeElement('row');
-    const focused: string[] = [];
-    row.focus = () => void focused.push('row');
-    dom.el('close').focus = () => void focused.push('close');
-    (document as unknown as {activeElement: FakeElement}).activeElement = row;
-    mod.showPanel(makeBook({title: 'A'}), false);
+    const {other, doc, focused} = focusRig();
+    mod.showPanel(makeBook({title: 'Dune'}));
+    // Typing in the search box: it has focus when the filter closes the panel.
+    other.focus();
+    focused.length = 0;
+    mod.hidePanel();
+    expect(doc.activeElement).toBe(other);
     expect(focused).toEqual([]);
+  });
+
+  it('returns focus when it was dropped to the page body', async () => {
+    const {mod} = await setup();
+    mod.hidePanel();
+    const {doc, focused} = focusRig();
+    mod.showPanel(makeBook({title: 'Dune'}));
+    doc.activeElement = document.body as unknown as FakeElement; // test double: the fake body stands for "nothing focused"
+    mod.hidePanel();
+    expect(focused).toEqual(['close', 'row']);
+  });
+
+  it('keeps the first opener when the open book changes, and does not move focus when asked not to (pointer and shelf-key opens)', async () => {
+    const {mod} = await setup();
+    mod.hidePanel();
+    const {focused} = focusRig();
+    mod.showPanel(makeBook({title: 'A'}), false);
     mod.hidePanel();
     expect(focused).toEqual([]);
     mod.showPanel(makeBook({title: 'A'}));
-    (document as unknown as {activeElement: FakeElement}).activeElement = dom.el('close');
     mod.showPanel(makeBook({title: 'B'}));
     mod.hidePanel();
     expect(focused.filter((f) => f === 'row')).toHaveLength(1);
@@ -181,13 +208,11 @@ describe('book panel', () => {
   it('does not focus an opener that has left the page', async () => {
     const {mod} = await setup();
     mod.hidePanel();
-    const row = new FakeElement('row');
-    const focus = vi.fn();
-    row.focus = focus;
-    (document as unknown as {activeElement: FakeElement}).activeElement = row;
+    const {row, focused} = focusRig();
     mod.showPanel(makeBook({title: 'A'}));
     row.isConnected = false;
+    focused.length = 0;
     mod.hidePanel();
-    expect(focus).not.toHaveBeenCalled();
+    expect(focused).toEqual([]);
   });
 });

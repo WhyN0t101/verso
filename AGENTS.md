@@ -12,11 +12,14 @@ Vite, TypeScript (strict), three.js, Vitest. Deployed as a Cloudflare Worker wit
 shared/         genre list and mapping (used by Worker and app)
 src/worker.ts   Worker: /api/search, /api/covers, /api/cover; everything else goes to ASSETS
 src/api.ts      browser client for /api/search
-src/data/       book model, storage, settings, backup/import
-src/scene/      three.js wall: shelf.ts wires loop, camera, picking, wood, wallBuild, bookTextures, bookMotion, entry, faces, plate, wall, room, assets, tint
+src/data/       book model, storage, settings, backup/import, backupReminder, viewMemory
+src/scene/      three.js wall: shelf.ts wires loop, camera, picking, wood, wallBuild, bookTextures, bookMotion, entry, faces, plate, wall, room, assets, tint, nav, shadow, quality, uploadBudget
 src/textures/   canvas drawing for spines and generated covers
 src/export/     share card drawing
-src/ui/         panel, form, export dialog, style dialog, list view
+src/ui/         panel, form, export dialog, style dialog, list view, announce
+src/errors.ts   wording for failed requests
+scripts/        perf.mjs (headless measurement) and its ceilings, dev.mjs
+.github/workflows/perf.yml  performance budget job
 public/         favicon, CC0 photo textures and optimised glTF models (CREDITS.md in each folder)
 tests/          Vitest unit tests
 docs/           design notes and plans
@@ -33,7 +36,8 @@ npm run dev:vite     # Vite alone; the app then says the Worker is not running w
 npm test             # vitest run
 npm run typecheck
 # dev only: open http://localhost:5173/?books=150 for a generated shelf (src/dev/seedBooks.ts);
-# in dev, window.__verso.stats() reports draw calls, triangles and textures;
+# in dev, window.__verso.stats() reports draw calls, triangles, textures, geometries and frame time;
+# node scripts/perf.mjs --url http://localhost:5173 --check measures 50, 200 and 500 books in headless Chrome and compares with scripts/perf-ceilings.json;
 # window.__verso.idle() is true once the frame loop sleeps, window.__verso.frames(n) steps it by hand.
 ```
 

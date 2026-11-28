@@ -60,18 +60,21 @@ src/api.ts      browser client for the Worker's API
 src/covers.ts   cover loading (own-origin proxy, request sharing, two lanes) and dominant colour
 src/toneQueue.ts  background queue that fills in the colour of covers that have none
 src/state.ts    the one shared state object, and persisting it
-src/search.ts   the search and status filter
-src/data/       book model, storage, settings, backup/import, bulk delete
+src/search.ts   the search and status filter, match stepping and labels
+src/errors.ts   wording for failed requests (offline first)
+src/keymap.ts   which key presses belong to the shelf, and the undo shortcut
+src/data/       book model, storage, settings, backup/import, bulk delete, backupReminder.ts (when to remind), viewMemory.ts (last bookcase)
 src/scene/      Three.js wall. shelf.ts wires the parts: loop.ts (sleeping frame loop), camera.ts (rig, framing), picking.ts (pointer gestures),
                 wood.ts (bookcase wood), wallBuild.ts (bookcases and books), bookTextures.ts (spines, covers, fades), bookMotion.ts (per-book frame step),
                 entry.ts (one book on the wall), faces.ts (book face packing), plate.ts (fascia plate layout), wall.ts (pure layout and camera targeting),
                 room.ts (floor, lamps, props), assets.ts (glTF loader), tint.ts (dimming), shadow.ts (shadow frustum fit and map size),
-                quality.ts (adaptive quality, switch ADAPTIVE_QUALITY), uploadBudget.ts (per-frame texture upload pool)
+                quality.ts (adaptive quality, switch ADAPTIVE_QUALITY), uploadBudget.ts (per-frame texture upload pool), nav.ts (keyboard moves between books)
 src/textures/   canvas drawing for spines and generated covers
 src/export/     export card drawing
-src/ui/         panel, add/edit form, export dialog, style dialog, jump list, select mode, list view
+src/ui/         panel, add/edit form, export dialog, style dialog, jump list, select mode, list view, announce.ts (screen reader live region)
 src/dev/        generated test shelf and the measuring helpers behind window.__verso (dev only)
 scripts/        dev.mjs (Vite and Worker together), perf.mjs (headless measurement), perf-ceilings.json
+.github/workflows/  ci.yml (typecheck, test, build) and perf.yml (performance budget)
 public/         favicon, CC0 photo textures and glTF models (CREDITS.md in each folder)
 tests/          Vitest unit tests; tests/helpers/fakeDom.ts is a minimal stand-in for the DOM
 docs/           design notes and plans
@@ -86,4 +89,5 @@ Current Chrome, Edge, Firefox and Safari (macOS and iOS), in the versions Vite's
 - Fonts (Literata for titles and notes, Atkinson Hyperlegible Next for small interface text) are bundled with `@fontsource`; the app waits for them before drawing any canvas.
 - The frame loop sleeps. It draws only while something moves or changed, then schedules no frame at all; any input, state change, resize, arriving texture or cover fade wakes it (`window.__verso.idle()` in dev tells which). An idle shelf costs no CPU.
 - Measuring (dev build only): `window.__verso.stats()` returns draw calls, triangles, textures, geometries, geometry bytes and a smoothed frame time; `idleRafPerSec()` counts `requestAnimationFrame` callbacks (idle must read 0) and `benchMs()` times steady-state renders. `node scripts/perf.mjs --url http://localhost:5173` drives headless Chrome or Edge through `?books=50,200,500` and prints one row per run; it needs no extra package. `--check` compares the counts with `scripts/perf-ceilings.json`.
+- Shadows: the key light's shadow map covers only the visible wall (2048 on desktop, 1024 on phones), so on very wide windows shadow detail is lower (about 65 texels per world unit at 1280 px, 42 at 2560 px); adaptive quality lowers it further only when frames run slow.
 - Textures are created lazily: spines for rows near the camera, the cover face on first selection. Textures of deleted or edited books are disposed on rebuild.
