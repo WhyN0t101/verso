@@ -89,6 +89,7 @@ h3{font:600 15px var(--serif);color:var(--ink);margin:26px 0 8px;padding-bottom:
 }
 .two{display:grid;grid-template-columns:1fr 110px;gap:10px}
 #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);z-index:40;background:var(--panel);border:1px solid var(--line);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;max-width:92vw;text-align:center}
+#toast{width:max-content}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #listView{position:fixed;inset:0;z-index:3;overflow-y:auto;padding:72px 16px 24px;display:flex;flex-direction:column;gap:6px;max-width:720px;margin:0 auto}
 .list-row{width:100%;display:grid;grid-template-columns:1fr auto;gap:2px 12px;text-align:left;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;color:var(--ink);font:500 14px var(--sans);cursor:pointer}
@@ -121,6 +122,10 @@ label.btn{display:inline-flex;align-items:center;margin:0;text-transform:none;le
 @media (max-width:480px){
   /* The brand gives way so search keeps a usable width next to the status filter. */
   .brand{display:none}
+  /* While a search or a status filter is on, the match count ("3 of 500 books") takes its own line under the filter. */
+  #bar:has(#q:not(:placeholder-shown)) .brand,#bar:has(.statuschip:not(:first-child)[aria-pressed=true]) .brand{display:block;order:6;width:100%}
+  .brand span{display:none}
+  .brand small{display:block;margin:0}
   #q{margin-left:0;padding:10px 12px}
 
 }
@@ -143,6 +148,8 @@ body.list-mode #sections,body.list-mode #sectionBar,body.list-mode #sectionSheet
   #sections{display:none}
   #sectionBar{display:block}
   #hint{bottom:62px}
+  /* Above the section bar, so a toast never hides it. */
+  #toast{bottom:72px}
 }
 @media (min-width:1001px){#sectionSheet{display:none!important}}
 @media (max-width:760px){body.book-open #sectionBar,body.book-open #sectionSheet{display:none!important}}
@@ -155,6 +162,10 @@ body.list-mode #sections,body.list-mode #sectionBar,body.list-mode #sectionSheet
 
 /* One focus ring for everything, in the lamp colour. */
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+/* The canvas fills the window, so the default ring would sit outside it; draw it inside. */
+canvas#gl:focus-visible{outline-offset:-5px}
+/* Shown by index.html from first paint until the fonts and the shelf are ready, then removed by main.ts. */
+#loading{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:var(--r);padding:10px 18px;font:500 15px var(--sans);pointer-events:none}
 html{scrollbar-color:#3d5a60 transparent;scrollbar-width:thin}
 #q,.card input,.card textarea,#pNotes,#pFinished{color-scheme:dark}
 input[type=search]::-webkit-search-cancel-button{filter:invert(.85)}
@@ -181,6 +192,7 @@ input[type=search]::-webkit-search-cancel-button{filter:invert(.85)}
   #pStars button{min-width:44px;min-height:44px}
   #sectionCurrent,.chip,.section-toggle,.section-item,.section-subitem,.card input,.card select{min-height:44px}
   #menu button{padding:13px 12px}
+  .toast-btn{min-height:44px;min-width:44px;padding:0 8px}
 }
 @media (pointer:coarse) and (max-width:760px){
   :root{--bar-h:116px}

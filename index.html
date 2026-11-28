@@ -9,6 +9,7 @@
 </head>
 <body>
 <canvas id="gl"></canvas>
+<div id="loading" role="status">Loading your shelf…</div>
 
 <header id="bar">
   <div class="brand"><span>Verso</span><small id="count"></small></div>
@@ -31,7 +32,7 @@
   <input id="importFile" type="file" accept="application/json,.json" class="hidden">
 </nav>
 
-<div id="listView" class="hidden" role="list"></div>
+<div id="listView" class="hidden" role="list" aria-label="Your books"></div>
 
 <div id="selbar" class="hidden" role="toolbar" aria-label="Select books">
   <span id="selCount" aria-live="polite">0 selected</span>
