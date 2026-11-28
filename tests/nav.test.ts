@@ -6,6 +6,12 @@ import {generateBooks} from '../src/dev/seedBooks';
 const books = generateBooks(70);
 const wall = layoutWall(books, 4.2, false);
 const order = wall.cases.flatMap((c) => c.rows.flat().map((p) => p.b.id));
+/** The id at a position of the reading order; fails the test, rather than casting, when there is none. */
+const at = (i: number): string => {
+  const id = order[i];
+  if (id === undefined) throw new Error(`no book at ${i}`);
+  return id;
+};
 
 describe('keyboard navigation over the wall', () => {
   it('has more than one bookcase to cross, or the tests prove little', () => {
@@ -13,11 +19,11 @@ describe('keyboard navigation over the wall', () => {
   });
 
   it('moves right and left in reading order, and stops at both ends', () => {
-    const a = order[3] as string;
+    const a = at(3);
     expect(neighbour(wall, a, 'right', 0)).toBe(order[4]);
     expect(neighbour(wall, a, 'left', 0)).toBe(order[2]);
-    expect(neighbour(wall, order[0] as string, 'left', 0)).toBeNull();
-    expect(neighbour(wall, order[order.length - 1] as string, 'right', 0)).toBeNull();
+    expect(neighbour(wall, at(0), 'left', 0)).toBeNull();
+    expect(neighbour(wall, at(order.length - 1), 'right', 0)).toBeNull();
   });
 
   it('opens the first book of the camera\'s bookcase when nothing is open', () => {
@@ -28,7 +34,7 @@ describe('keyboard navigation over the wall', () => {
   });
 
   it('moves down to the nearest book of the next row and back up again', () => {
-    const first = order[0] as string;
+    const first = at(0);
     const below = neighbour(wall, first, 'down', 0);
     expect(below).not.toBeNull();
     const row0 = wall.cases[0]?.rows[0] ?? [];
@@ -52,10 +58,10 @@ describe('keyboard navigation over the wall', () => {
   });
 
   it('jumps a whole bookcase with the case keys', () => {
-    const next = neighbour(wall, order[0] as string, 'caseNext', 0);
+    const next = neighbour(wall, at(0), 'caseNext', 0);
     expect(next && wall.caseOf.get(next)).toBe(1);
     expect(neighbour(wall, next, 'casePrev', 1)).toBe(order[0]);
-    expect(neighbour(wall, order[0] as string, 'casePrev', 0)).toBeNull();
+    expect(neighbour(wall, at(0), 'casePrev', 0)).toBeNull();
   });
 
   it('returns null on an empty wall', () => {
@@ -63,7 +69,7 @@ describe('keyboard navigation over the wall', () => {
   });
 
   it('describes where a book stands for a screen reader', () => {
-    const say = describePlace(wall, order[0] as string);
+    const say = describePlace(wall, at(0));
     expect(say).toMatch(/^Bookcase 1 of \d+, shelf 1, book 1 of \d+$/);
     expect(describePlace(wall, 'gone')).toBe('');
   });
