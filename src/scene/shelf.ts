@@ -384,6 +384,8 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
         }
         return (performance.now() - t0) / n;
       },
+      /** Geometry count and bytes per part of the scene, to see where sharing could pay. */
+      geometryBreakdown: () => ({books: geometryTotals(bookRoot), bookcases: geometryTotals(frame), decor: geometryTotals(decorRoot)}),
       /** Loses and restores the WebGL context. Resolves with how many frames the loop drew by itself after the restore, and whether a fresh render matches the picture from before the loss. */
       contextCycle: async () => {
         const lose = renderer.getContext().getExtension('WEBGL_lose_context');
