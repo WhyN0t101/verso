@@ -1,0 +1,125 @@
+// Loads the dev build in headless Chrome or Edge and prints window.__verso.stats() per book count.
+// No dependencies: it speaks the DevTools protocol over the WebSocket built into Node.
+//   node scripts/perf.mjs [--url http://localhost:5173] [--books 50,200,500] [--runs 3] [--check] [--browser <path>]
+// With --check it also fails (exit 1) when a count exceeds the ceilings in scripts/perf-ceilings.json or idle rAF/s is not 0.
+import {spawn} from 'node:child_process';
+import {existsSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
+const args = process.argv.slice(2);
+const opt = (name, fallback) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 ? args[i + 1] : fallback;
+};
+const base = opt('url', 'http://localhost:5173');
+const counts = opt('books', '50,200,500').split(',').map(Number);
+const runs = Number(opt('runs', '3'));
+const check = args.includes('--check');
+// --shot <prefix> saves the canvas of each book count's first run as <prefix>-<books>.png, for side-by-side looks.
+const shot = opt('shot', '');
+// --eval "<js>" runs an expression in the settled page and prints its result, e.g. "window.__verso.contextCycle()".
+const extra = opt('eval', '');
+const width = Number(opt('width', '1280'));
+const height = Number(opt('height', '800'));
+
+const CANDIDATES = [
+  process.env.CHROME_PATH,
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/chromium',
+];
+const browser = opt('browser', CANDIDATES.find((p) => p && existsSync(p)));
+if (!browser) throw new Error('No Chrome or Edge found; pass --browser <path> or set CHROME_PATH');
+
+const port = 9222 + Math.floor(Math.random() * 500);
+const proc = spawn(browser, [
+  '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), 'verso-perf-'))}`,
+  `--window-size=${width},${height}`, '--no-first-run', '--no-sandbox', '--disable-background-timer-throttling', 'about:blank',
+], {stdio: 'ignore'});
+const stop = () => proc.kill();
+process.on('exit', stop);
+
+async function connect() {
+  for (let i = 0; i < 50; i++) {
+    try {
+      const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+      const page = targets.find((t) => t.type === 'page');
+      if (page) return page.webSocketDebuggerUrl;
+    } catch {
+      // The browser is still starting.
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error('Browser did not start');
+}
+
+const ws = new WebSocket(await connect());
+await new Promise((r) => (ws.onopen = r));
+let id = 0;
+const waiting = new Map();
+ws.onmessage = (m) => {
+  const msg = JSON.parse(m.data);
+  const p = waiting.get(msg.id);
+  if (p) {
+    waiting.delete(msg.id);
+    msg.error ? p.reject(new Error(msg.error.message)) : p.resolve(msg.result);
+  }
+};
+const send = (method, params = {}) => new Promise((resolve, reject) => {
+  waiting.set(++id, {resolve, reject});
+  ws.send(JSON.stringify({id, method, params}));
+});
+const evaluate = async (expression) => {
+  const r = await send('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? 'evaluate failed');
+  return r.result.value;
+};
+
+await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
+
+// Settles the shelf (spine textures arrive over several frames), then reads one non-shadow frame's counts.
+const SETTLE = `(async () => {
+  const v = window.__verso;
+  for (let i = 0; i < 40 && !(v && v.idle()); i++) { if (v) v.frames(500); await new Promise((r) => setTimeout(r, 250)); }
+  v.frames(5);
+  v.benchMs(1);
+  const stats = v.stats();
+  return {stats, ms: v.benchMs(10), msShadow: v.benchMs(5, true), idle: v.idle(), raf: await v.idleRafPerSec(3000)};
+})()`;
+
+const results = [];
+for (const n of counts) {
+  for (let run = 0; run < runs; run++) {
+    await send('Page.navigate', {url: `${base}/?books=${n}`});
+    await new Promise((r) => setTimeout(r, 3000));
+    const r = await evaluate(SETTLE);
+    if (extra) console.log(`${n} books, ${extra}:`, JSON.stringify(await evaluate(extra)));
+    if (shot && run === 0) {
+      const data = await evaluate('window.__verso.snapshot()');
+      writeFileSync(`${shot}-${n}.png`, Buffer.from(data.split(',')[1], 'base64'));
+    }
+    results.push({books: n, run, draws: r.stats.calls, triangles: r.stats.triangles, geometries: r.stats.geometries, geometryMB: +(r.stats.geometryBytes / 1048576).toFixed(2), textures: r.stats.textures, ms: +r.ms.toFixed(1), msShadow: +r.msShadow.toFixed(1), idle: r.idle, rafPerSec: r.raf});
+  }
+}
+console.table(results);
+stop();
+ws.close();
+
+if (check) {
+  const ceilings = JSON.parse(readFileSync(new URL('./perf-ceilings.json', import.meta.url), 'utf8'));
+  const failures = results.flatMap((r) => {
+    const c = ceilings[String(r.books)];
+    if (!c) return [];
+    const bad = ['draws', 'triangles', 'geometries', 'textures'].filter((k) => r[k] > c[k]).map((k) => `${r.books} books: ${k} ${r[k]} > ${c[k]}`);
+    if (r.rafPerSec !== 0) bad.push(`${r.books} books: idle rAF/s is ${r.rafPerSec}, not 0`);
+    return bad;
+  });
+  if (failures.length) {
+    console.error(failures.join('\n'));
+    process.exit(1);
+  }
+}
+process.exit(0);

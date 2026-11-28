@@ -6,9 +6,13 @@ import type {Book} from '../src/types';
 vi.mock('../src/textures/draw', () => ({spineLook: () => ({h: 10, s: 20, l: 30})}));
 
 let dom: FakeDom;
+/** pagehide listeners the panel registered on the window. */
+const pagehide: (() => void)[] = [];
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('window', globalThis);
+  pagehide.length = 0;
+  vi.stubGlobal('addEventListener', (type: string, fn: () => void) => type === 'pagehide' && pagehide.push(fn));
   dom = installFakeDom();
 });
 afterEach(() => {
@@ -87,6 +91,23 @@ describe('book panel', () => {
     expect(hooks.onChange).not.toHaveBeenCalled();
     vi.advanceTimersByTime(300);
     expect(hooks.onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves pending notes when the page is hidden, once, and not again when the timer fires', async () => {
+    const {hooks} = await setup();
+    const notes = dom.el('pNotes');
+    notes.value = 'last words';
+    notes.fire('input', {target: notes});
+    pagehide.forEach((fn) => fn());
+    expect(hooks.onChange).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(300);
+    expect(hooks.onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not save on pagehide when nothing was typed', async () => {
+    const {hooks} = await setup();
+    pagehide.forEach((fn) => fn());
+    expect(hooks.onChange).not.toHaveBeenCalled();
   });
 
   it('needs two clicks to delete, and the first one expires', async () => {

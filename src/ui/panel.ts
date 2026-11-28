@@ -19,6 +19,7 @@ let current: Book | null = null;
 let delArm = false;
 let delTimer = 0;
 let saveTimer = 0;
+let notesPending = false;
 
 function renderStars(b: Book): void {
   const box = $('pStars');
@@ -67,6 +68,14 @@ function renderStatus(b: Book): void {
   input.value = b.finishedOn ?? '';
 }
 
+/** Saves typed notes now if a save is waiting for the pause to end. */
+function flushNotes(): void {
+  if (!notesPending) return;
+  notesPending = false;
+  clearTimeout(saveTimer);
+  hooks.onChange();
+}
+
 function resetDelete(): void {
   delArm = false;
   clearTimeout(delTimer);
@@ -81,8 +90,11 @@ export function initPanel(h: PanelHooks): void {
     if (!current) return;
     current.notes = notes.value;
     clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(h.onChange, 300);
+    notesPending = true;
+    saveTimer = window.setTimeout(flushNotes, 300);
   });
+  // Closing the tab inside the 300 ms pause would lose the last words typed.
+  addEventListener('pagehide', flushNotes);
   const finished = $<HTMLInputElement>('pFinished');
   finished.addEventListener('change', () => {
     if (!current || current.status !== 'finished') return;

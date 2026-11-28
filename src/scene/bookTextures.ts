@@ -5,6 +5,7 @@ import {drawCover, paletteOf, sat, spineCanvas, spineLook} from '../textures/dra
 import {largeCover, loadCover} from '../covers';
 import {caseX} from './wall';
 import {MAT, type Entry} from './entry';
+import {createUploadBudget} from './uploadBudget';
 
 // The cover face gets part of its brightness from the picture itself (emissive) so the lamp's warmth and
 // angle cannot wash it out: albedo * light + glow comes to about the picture's own brightness.
@@ -15,6 +16,13 @@ const SPINE_BUDGET_MS = 8;
 /** Time between releases of far-away spines. Time, not frames: a loop that sleeps draws too few frames to count. */
 const SWEEP_MS = 2000;
 const FADE_S = 0.4;
+
+/** Pixels of a texture's source image or canvas; 0 when it has none yet. */
+export const texturePixels = (t: THREE.Texture): number => {
+  const img: unknown = t.image;
+  if (typeof img !== 'object' || img === null || !('width' in img) || !('height' in img)) return 0;
+  return typeof img.width === 'number' && typeof img.height === 'number' ? img.width * img.height : 0;
+};
 
 /** Cache key of one of a book's textures: the id and version tell when it is out of date. */
 export const textureKey = (b: Book, kind: 'spine' | 'cover'): string => `${b.id}:${b.v}:${kind}`;
@@ -110,6 +118,10 @@ export function createBookTextures(d: BookTexturesDeps): BookTextures {
   /** Cover textures whose real image has been requested, so each is fetched once. */
   const realCovers = new Set<string>();
   const fades = new Set<Fade>();
+  /** One pool of texture pixels per frame for spines, generated covers and arriving covers, so two large uploads never land together. */
+  const budget = createUploadBudget();
+  /** Real covers that have loaded and wait for a frame with room in the budget. */
+  const arrived: {e: Entry; b: Book; k: string; img: HTMLImageElement}[] = [];
   let lastSweep = performance.now();
 
   function getTex(b: Book, kind: 'spine' | 'cover'): THREE.Texture {
@@ -133,7 +145,9 @@ export function createBookTextures(d: BookTexturesDeps): BookTextures {
   function applySpine(e: Entry): void {
     const m = e.mats[MAT.spine];
     if (!m) return;
-    m.map = getTex(e.b, 'spine');
+    const tex = getTex(e.b, 'spine');
+    budget.spend(texturePixels(tex));
+    m.map = tex;
     m.needsUpdate = true;
     e.base[MAT.spine]?.set(0xffffff);
     e.hasSpine = true;
@@ -182,11 +196,40 @@ export function createBookTextures(d: BookTexturesDeps): BookTextures {
     d.dirty();
   }
 
+  /** Starts the cross-fade for a real cover that has loaded. Its texture uploads on the next draw. */
+  function showArrived({e, b, k, img}: {e: Entry; b: Book; k: string; img: HTMLImageElement}): void {
+    if (!texCache.has(k) || d.entries.get(b.id) !== e) return;
+    const t = new THREE.Texture(img);
+    t.colorSpace = THREE.SRGBColorSpace;
+    // The cover is shown near its own size, so mipmaps would only cost a generation pass on upload.
+    t.generateMipmaps = false;
+    t.minFilter = THREE.LinearFilter;
+    t.needsUpdate = true;
+    const previous = texCache.get(k);
+    texCache.set(k, t);
+    startFade(e, t, previous);
+  }
+
+  /** Shows arrived covers while the frame's budget has room; the rest wait for the next frame. */
+  function drainArrived(): void {
+    while (arrived.length) {
+      const next = arrived[0];
+      if (!next) return;
+      const px = next.img.naturalWidth * next.img.naturalHeight;
+      if (!budget.fits(px)) return;
+      arrived.shift();
+      budget.spend(px);
+      showArrived(next);
+    }
+  }
+
   /** The cover face only shows on the pulled-out book, so its texture is made on first selection. */
   function applyCover(e: Entry): void {
     const m = e.mats[MAT.cover];
     if (!m) return;
-    faceLook(m, getTex(e.b, 'cover'));
+    const generated = getTex(e.b, 'cover');
+    budget.spend(texturePixels(generated));
+    faceLook(m, generated);
     e.base[MAT.cover]?.setScalar(FACE_ALBEDO);
     e.hasCover = true;
     d.dirty();
@@ -198,17 +241,10 @@ export function createBookTextures(d: BookTexturesDeps): BookTextures {
     const ctl = (e.coverCtl = new AbortController());
     e.coverPending = true;
     // The generated cover shows immediately. The medium cover fades in over it, then the large one over that.
+    // The picture waits in `arrived` until a frame has room for its upload; update() shows it.
     const show = (img: HTMLImageElement): void => {
-      if (!texCache.has(k) || d.entries.get(b.id) !== e) return;
-      const t = new THREE.Texture(img);
-      t.colorSpace = THREE.SRGBColorSpace;
-      // The cover is shown near its own size, so mipmaps would only cost a generation pass on upload.
-      t.generateMipmaps = false;
-      t.minFilter = THREE.LinearFilter;
-      t.needsUpdate = true;
-      const previous = texCache.get(k);
-      texCache.set(k, t);
-      startFade(e, t, previous);
+      arrived.push({e, b, k, img});
+      d.dirty();
     };
     void loadCover(cover, {signal: ctl.signal})
       .then((img) => {
@@ -254,6 +290,8 @@ export function createBookTextures(d: BookTexturesDeps): BookTextures {
     },
 
     update(sel, camDist, fovT, aspect, pitch, panCur) {
+      budget.reset();
+      drainArrived();
       if (sel && !sel.hasCover) applyCover(sel);
       // Only books in bookcases near the camera get a spine texture, within a time budget per frame, so 100+ books do not stall startup.
       const reach = spineReach(camDist, fovT, aspect, pitch);
@@ -268,6 +306,7 @@ export function createBookTextures(d: BookTexturesDeps): BookTextures {
       if (!todo) return;
       const start = performance.now();
       for (const e of todo) {
+        if (budget.full()) break;
         applySpine(e);
         if (performance.now() - start > SPINE_BUDGET_MS) break;
       }
@@ -295,7 +334,8 @@ export function createBookTextures(d: BookTexturesDeps): BookTextures {
         running++;
         if (f.t >= 1 || d.entries.get(f.e.b.id) !== f.e) endFade(f);
       }
-      return running;
+      // A cover waiting for room in the upload budget keeps the loop drawing until update() has shown it.
+      return running + arrived.length;
     },
   };
 }

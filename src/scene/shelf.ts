@@ -4,12 +4,16 @@ import type {Book} from '../types';
 import {state} from '../state';
 import {matches} from '../search';
 import {LIGHTS} from '../presets';
+import {createFrameTimer, geometryTotals, measureRafRate} from '../dev/stats';
 import {createRoom} from './room';
+import {LEVELS, createGovernor} from './quality';
+import {describePlace, neighbour, type NavKey} from './nav';
+import {SHADOW_SIZES, applyFrustum, fitShadowFrustum, resizeShadowMap} from './shadow';
 import {createWood} from './wood';
 import {DEPTH, PLINTH_H, createWallBuilder, innerWidthFor, widthBucket} from './wallBuild';
 import {createPicking} from './picking';
 import {stepBook, type MotionContext, type MotionResult} from './bookMotion';
-import {createBookTextures} from './bookTextures';
+import {createBookTextures, spineReach} from './bookTextures';
 import type {Entry} from './entry';
 import {aimCamera, createRig, frameFor, frameSpace, isMobile, placeRig, selectionTarget, stepRig} from './camera';
 import {SETTLE_EPS, approach, createFrameLoop, needsAnotherFrame, wakeOn} from './loop';
@@ -49,11 +53,20 @@ export interface Shelf {
   retone(b: Book): void;
   /** Pan to a bookcase by index. */
   focusCase(index: number): void;
+  /** The book a keyboard move leads to from the open book (or from the bookcase in view when none is open), or null at an edge. */
+  neighbour(id: string | null, key: NavKey): string | null;
+  /** Where a book stands, in words, for an announcement. */
+  place(id: string): string;
+  /** Puts the camera on a bookcase at once, without the pan. For restoring where the person left off. */
+  restoreCase(index: number): void;
   /** Starts the frame loop if it is asleep. Call after changing state the shelf reads (selection, search, filter, picks). */
   wake(): void;
   setVisible(on: boolean): void;
 }
 
+/** How far behind the back board and in front of the cornice the shadow box reaches: the wall behind the shelf takes shadows, the floor in front barely does. */
+const SHADOW_BACK = 0.6;
+const SHADOW_FRONT = 0.5;
 // Lights lost an implicit factor of pi when three dropped "legacy" units; this keeps the prototype's look.
 const LIGHT_UNIT = Math.PI;
 
@@ -66,7 +79,9 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
     return null;
   }
   // Phones have the densest screens and the weakest GPUs; 1.5 is sharp enough for a shelf.
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile() ? 1.5 : 2));
+  const basePixelRatio = Math.min(window.devicePixelRatio || 1, isMobile() ? 1.5 : 2);
+  renderer.setPixelRatio(basePixelRatio);
+  const shadowSize: number = SHADOW_SIZES[isMobile() ? 'medium' : 'high'];
   // Filmic tone mapping that keeps hues: lamp light rolls off into highlights instead of clipping flat.
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.shadowMap.enabled = true;
@@ -77,7 +92,34 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
   let force = true;
   let last = performance.now();
   // The loop sleeps when the picture is final and wakes on input or any change; see tick().
-  const loop = createFrameLoop(() => tick());
+  const frameTimer = createFrameTimer();
+  /** One tick, timed. Only ticks that drew count: the last one before sleep draws nothing and would pull the average down. */
+  function timedTick(): boolean {
+    const t0 = performance.now();
+    const drawn = renderer.info.render.frame;
+    const more = tick();
+    if (renderer.info.render.frame !== drawn) {
+      frameTimer.add(performance.now() - t0);
+      // The interval between drawn frames is what the eye sees; tick time alone misses GPU work still queued.
+      const level = governor.frame(t0 - lastDrawAt, t0);
+      lastDrawAt = t0;
+      if (level !== null) applyLevel(level);
+    }
+    return more;
+  }
+  let lastDrawAt = 0;
+  const governor = createGovernor(LEVELS.length);
+  /** Applies a quality level: pixel ratio and shadow map size. Ends with a redraw, so the new size shows at once. */
+  function applyLevel(level: number): void {
+    const l = LEVELS[level] ?? LEVELS[0];
+    if (!l) return;
+    renderer.setPixelRatio(Math.min(basePixelRatio, Math.max(1, basePixelRatio * l.pixelScale)));
+    renderer.setSize(innerWidth, innerHeight, false);
+    resizeShadowMap(key.shadow, Math.round(shadowSize * l.shadowScale));
+    renderer.shadowMap.needsUpdate = true;
+    dirty();
+  }
+  const loop = createFrameLoop(timedTick);
   /** Starts the loop if it sleeps. The clock restarts so the first frame after a rest is not one long step. */
   function wake(): void {
     if (!loop.running()) last = performance.now();
@@ -94,13 +136,19 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 120);
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
-  const rig = createRig(camera, matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const rig = createRig(camera, reducedMotion.matches);
+  // The preference can change while the page is open; the camera follows it from the next frame.
+  reducedMotion.addEventListener('change', (ev) => {
+    rig.reducedMotion = ev.matches;
+    wake();
+  });
 
   const hemi = new THREE.HemisphereLight(0xfff0dc, 0x2b1e14, 0.9 * LIGHT_UNIT);
   const key = new THREE.DirectionalLight(0xffe3bd, 0.85 * LIGHT_UNIT);
   key.position.set(-5, 9, 13);
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.set(shadowSize, shadowSize);
   key.shadow.bias = -0.0004;
   key.shadow.normalBias = 0.02;
   const fillL = new THREE.DirectionalLight(0x9fb4ff, 0.16 * LIGHT_UNIT);
@@ -144,6 +192,8 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
   let pitch = 5;
   let wall: Wall = layoutWall([], 4.2, false);
   let shadowCase = -1;
+  /** World box the shadow map must cover; x follows the camera, y is the wall's height. */
+  const shadowBox = new THREE.Box3(new THREE.Vector3(0, 0, -DEPTH / 2 - SHADOW_BACK), new THREE.Vector3(0, 0, DEPTH / 2 + SHADOW_FRONT));
   let viewKey = '';
   /** What the jump list shows, rebuilt with the wall, so a frame only compares two strings. */
   let sectionsKey = '';
@@ -168,10 +218,8 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
     room.layout({pitch, count: wall.cases.length, floorY: built.baseY - PLINTH_H - 0.01, tops: built.tops, depth: DEPTH});
     viewKey = '';
     shadowCase = -1;
-    // The shadow map covers five cases around the camera and is re-aimed when the nearest case changes.
-    const ext = Math.max(Hs, 5 * pitch) / 2 + 1;
-    Object.assign(key.shadow.camera, {left: -ext, right: ext, top: ext, bottom: -ext, near: 1, far: 45});
-    key.shadow.camera.updateProjectionMatrix();
+    shadowBox.min.y = built.baseY - PLINTH_H - 0.01;
+    shadowBox.max.y = Math.max(...built.tops);
     placeCamera(built.first);
     // Straight away, not on the next frame: a genre edit must show in the jump list at once.
     emitView();
@@ -208,6 +256,8 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
     camera.updateProjectionMatrix();
     const a = w / h;
     const nb = widthBucket(a);
+    // A new aspect changes how much of the wall the camera sees, so the shadow box is fitted again.
+    shadowCase = -1;
     if (nb !== bucket) {
       bucket = nb;
       buildShelf();
@@ -258,6 +308,11 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
       key.position.set(cx - 5, 9, 13);
       key.target.position.set(cx, 0, 0);
       key.target.updateMatrixWorld();
+      // The map covers what the camera can see around this case, not a fixed five cases: more texels where shadows show.
+      const half = spineReach(framing(near).dist, rig.fovT, camera.aspect, pitch) + 1;
+      shadowBox.min.x = cx - half;
+      shadowBox.max.x = cx + half;
+      applyFrustum(key.shadow, fitShadowFrustum(key.position, key.target.position, shadowBox));
       shadowDirty = true;
       dirty();
     }
@@ -323,14 +378,56 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
         });
         return corners;
       },
-      stats: () => ({...renderer.info.render, textures: renderer.info.memory.textures}),
+      stats: () => ({
+        ...renderer.info.render,
+        textures: renderer.info.memory.textures,
+        ...geometryTotals(scene),
+        /** Smoothed CPU ms of a drawing tick (tick plus render call); GPU time is not included. */
+        frameMs: frameTimer.ms(),
+      }),
+      /** Mean ms of `n` back-to-back renders without a shadow refresh, each followed by gl.finish() so GPU (or software) time counts. Steady-state frame cost, for same-state comparisons only. */
+      benchMs: (n = 20, withShadow = false) => {
+        const gl = renderer.getContext();
+        gl.finish();
+        const t0 = performance.now();
+        for (let i = 0; i < n; i++) {
+          if (withShadow) renderer.shadowMap.needsUpdate = true;
+          renderer.render(scene, camera);
+          gl.finish();
+        }
+        return (performance.now() - t0) / n;
+      },
+      /** Geometry count and bytes per part of the scene, to see where sharing could pay. */
+      geometryBreakdown: () => ({books: geometryTotals(bookRoot), bookcases: geometryTotals(frame), decor: geometryTotals(decorRoot)}),
+      /** Loses and restores the WebGL context. Resolves with how many frames the loop drew by itself after the restore, and whether a fresh render matches the picture from before the loss. */
+      contextCycle: async () => {
+        const lose = renderer.getContext().getExtension('WEBGL_lose_context');
+        if (!lose) return null;
+        const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+        const before = (() => {
+          renderer.render(scene, camera);
+          return canvas.toDataURL('image/png');
+        })();
+        lose.loseContext();
+        await wait(200);
+        const framesAtRestore = frameTimer.frames();
+        lose.restoreContext();
+        await wait(1000);
+        const drawnByLoop = frameTimer.frames() - framesAtRestore;
+        renderer.render(scene, camera);
+        return {drawnByLoop, same: canvas.toDataURL('image/png') === before};
+      },
+      /** Forces a quality level (0 is full) to measure it; the governor may move it again while the shelf is animating. */
+      setLevel: (level: number) => applyLevel(level),
+      /** requestAnimationFrame callbacks per second over `ms` (default 3000). Idle must read 0. */
+      idleRafPerSec: (ms = 3000) => measureRafRate(ms, window),
       /** Runs up to n frames of 16 ms each, synchronously, until the shelf is at rest. Returns how many ran. The pane throttles requestAnimationFrame, so measurements drive the loop by hand. */
       frames: (n: number) => {
         let ran = 0;
         while (ran < n) {
           last = performance.now() - 16;
           ran++;
-          if (!tick()) break;
+          if (!timedTick()) break;
         }
         return ran;
       },
@@ -363,6 +460,14 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
     retone(b) {
       const e = entries.get(b.id);
       if (e) textures.retone(e);
+    },
+    neighbour: (id, key) => neighbour(wall, id, key, nearestCase(rig.panTarget, pitch, wall.cases.length)),
+    place: (id) => describePlace(wall, id),
+    restoreCase(index) {
+      rig.panTarget = rig.panCur = caseX(clampCase(index, wall.cases.length), pitch);
+      placeCamera(false);
+      rig.dist = rig.distT;
+      rig.cy = rig.cyT;
     },
     focusCase(index) {
       rig.panTarget = caseX(clampCase(index, wall.cases.length), pitch);
