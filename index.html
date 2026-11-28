@@ -14,6 +14,11 @@
 <header id="bar">
   <div class="brand"><span>Verso</span><small id="count"></small></div>
   <input id="q" type="search" placeholder="Search books" autocomplete="off" aria-label="Search books">
+  <div id="searchNav" role="group" aria-label="Search results">
+    <button class="btn icon" id="searchPrev" type="button" aria-label="Previous match" disabled>&#8249;</button>
+    <span id="searchCount"></span>
+    <button class="btn icon" id="searchNext" type="button" aria-label="Next match" disabled>&#8250;</button>
+  </div>
   <div id="statusChips" role="group" aria-label="Filter by reading status"></div>
   <button class="btn" id="selectBtn">Select</button>
   <button class="btn" id="styleBtn">Style</button>
