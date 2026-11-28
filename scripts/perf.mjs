@@ -34,22 +34,31 @@ const CANDIDATES = [
 const browser = opt('browser', CANDIDATES.find((p) => p && existsSync(p)));
 if (!browser) throw new Error('No Chrome or Edge found; pass --browser <path> or set CHROME_PATH');
 
-const port = 9222 + Math.floor(Math.random() * 500);
+// Port 0 lets the browser pick a free port, so two runs on one machine never collide; it reports the port in DevToolsActivePort.
+const profile = mkdtempSync(join(tmpdir(), 'verso-perf-'));
 const proc = spawn(browser, [
-  '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), 'verso-perf-'))}`,
-  `--window-size=${width},${height}`, '--no-first-run', '--no-sandbox', '--disable-background-timer-throttling', 'about:blank',
+  '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+  `--window-size=${width},${height}`, '--no-first-run', '--no-sandbox', '--disable-dev-shm-usage', '--disable-background-timer-throttling', 'about:blank',
 ], {stdio: 'ignore'});
 const stop = () => proc.kill();
 process.on('exit', stop);
+// A hung page or browser must fail the run, not hang the CI job.
+const TIMEOUT_MS = Number(opt('timeout', '240')) * 1000;
+setTimeout(() => {
+  console.error(`perf.mjs: no result after ${TIMEOUT_MS / 1000} s, giving up`);
+  stop();
+  process.exit(2);
+}, TIMEOUT_MS).unref();
 
 async function connect() {
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 100; i++) {
     try {
+      const port = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0];
       const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
       const page = targets.find((t) => t.type === 'page');
       if (page) return page.webSocketDebuggerUrl;
     } catch {
-      // The browser is still starting.
+      // The browser is still starting (no port file or no page yet).
     }
     await new Promise((r) => setTimeout(r, 200));
   }

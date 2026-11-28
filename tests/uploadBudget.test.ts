@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import * as THREE from 'three';
-import {UPLOAD_BUDGET_PX, createUploadBudget} from '../src/scene/uploadBudget';
+import {UPLOAD_BUDGET_PX, createUploadBudget, drainWithinBudget, makeWithinBudget} from '../src/scene/uploadBudget';
 import {texturePixels} from '../src/scene/bookTextures';
 
 describe('upload budget', () => {
@@ -42,5 +42,47 @@ describe('texturePixels', () => {
 
   it('is 0 when there is no image', () => {
     expect(texturePixels(new THREE.Texture())).toBe(0);
+  });
+});
+
+describe('drainWithinBudget', () => {
+  it('takes what fits from the front, in order, and leaves the rest queued', () => {
+    const b = createUploadBudget(1000);
+    const queue = [{px: 400}, {px: 400}, {px: 400}, {px: 100}];
+    const taken = drainWithinBudget(queue, (x) => x.px, b);
+    expect(taken.map((x) => x.px)).toEqual([400, 400]);
+    expect(queue.map((x) => x.px)).toEqual([400, 100]);
+  });
+
+  it('always takes the first item of a frame, however big, and an empty queue is fine', () => {
+    const b = createUploadBudget(1000);
+    expect(drainWithinBudget([{px: 5000}, {px: 1}], (x) => x.px, b)).toHaveLength(1);
+    expect(drainWithinBudget([], (x: {px: number}) => x.px, createUploadBudget(1000))).toEqual([]);
+  });
+});
+
+describe('makeWithinBudget', () => {
+  it('stops when the budget is full', () => {
+    const b = createUploadBudget(1000);
+    const made: number[] = [];
+    const n = makeWithinBudget([1, 2, 3, 4], (i) => (made.push(i), 400), b, 1000, () => 0);
+    expect(made).toEqual([1, 2, 3]);
+    expect(n).toBe(3);
+  });
+
+  it('stops when the time is up, after the item that went over', () => {
+    let t = 0;
+    const made: number[] = [];
+    const n = makeWithinBudget([1, 2, 3, 4], (i) => ((t += 5), made.push(i), 1), createUploadBudget(1e9), 8, () => t);
+    expect(made).toEqual([1, 2]);
+    expect(n).toBe(2);
+  });
+
+  it('shares the pool with covers: a cover drained first leaves less for spines', () => {
+    const b = createUploadBudget(1000);
+    drainWithinBudget([{px: 900}], (x) => x.px, b);
+    const made: number[] = [];
+    makeWithinBudget([1, 2, 3], (i) => (made.push(i), 200), b, 1000, () => 0);
+    expect(made).toEqual([1]);
   });
 });

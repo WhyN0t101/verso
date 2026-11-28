@@ -5,7 +5,7 @@ import {drawCover, paletteOf, sat, spineCanvas, spineLook} from '../textures/dra
 import {largeCover, loadCover} from '../covers';
 import {caseX} from './wall';
 import {MAT, type Entry} from './entry';
-import {createUploadBudget} from './uploadBudget';
+import {createUploadBudget, drainWithinBudget, makeWithinBudget} from './uploadBudget';
 
 // The cover face gets part of its brightness from the picture itself (emissive) so the lamp's warmth and
 // angle cannot wash it out: albedo * light + glow comes to about the picture's own brightness.
@@ -142,16 +142,17 @@ export function createBookTextures(d: BookTexturesDeps): BookTextures {
     realCovers.delete(k);
   }
 
-  function applySpine(e: Entry): void {
+  /** Puts the spine texture on the book. Returns the pixels it made, for the upload budget. */
+  function applySpine(e: Entry): number {
     const m = e.mats[MAT.spine];
-    if (!m) return;
+    if (!m) return 0;
     const tex = getTex(e.b, 'spine');
-    budget.spend(texturePixels(tex));
     m.map = tex;
     m.needsUpdate = true;
     e.base[MAT.spine]?.set(0xffffff);
     e.hasSpine = true;
     d.dirty();
+    return texturePixels(tex);
   }
 
   /** Gives a spine back its flat colour and frees its texture, once its bookcase is far from the camera. */
@@ -212,15 +213,7 @@ export function createBookTextures(d: BookTexturesDeps): BookTextures {
 
   /** Shows arrived covers while the frame's budget has room; the rest wait for the next frame. */
   function drainArrived(): void {
-    while (arrived.length) {
-      const next = arrived[0];
-      if (!next) return;
-      const px = next.img.naturalWidth * next.img.naturalHeight;
-      if (!budget.fits(px)) return;
-      arrived.shift();
-      budget.spend(px);
-      showArrived(next);
-    }
+    for (const a of drainWithinBudget(arrived, (x) => x.img.naturalWidth * x.img.naturalHeight, budget)) showArrived(a);
   }
 
   /** The cover face only shows on the pulled-out book, so its texture is made on first selection. */
@@ -304,12 +297,7 @@ export function createBookTextures(d: BookTexturesDeps): BookTextures {
       // Nearest bookcases first, so what is on screen gets its spine before what is merely close; a time budget keeps frames smooth.
       const todo = spinesToDraw(d.entries.values(), panCur, pitch, reach);
       if (!todo) return;
-      const start = performance.now();
-      for (const e of todo) {
-        if (budget.full()) break;
-        applySpine(e);
-        if (performance.now() - start > SPINE_BUDGET_MS) break;
-      }
+      makeWithinBudget(todo, applySpine, budget, SPINE_BUDGET_MS, () => performance.now());
     },
 
     release(sel, camDist, fovT, aspect, pitch, panCur) {

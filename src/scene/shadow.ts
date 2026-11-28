@@ -14,6 +14,12 @@ export interface ShadowFrustum {
 export const SHADOW_SIZES = {high: 2048, medium: 1024} as const;
 export type ShadowTier = keyof typeof SHADOW_SIZES;
 
+/** The one switch: set a tier here to force it everywhere (for example 'high' to undo the mobile reduction). Null picks by screen. */
+export const SHADOW_TIER_OVERRIDE: ShadowTier | null = null;
+
+/** Phones and narrow windows (the width at which isMobile() is true) get the medium map, everything else the high one. Adaptive quality can still halve either. */
+export const shadowTierFor = (mobile: boolean, override: ShadowTier | null = SHADOW_TIER_OVERRIDE): ShadowTier => override ?? (mobile ? 'medium' : 'high');
+
 /** Casters this far (world units) in front of the box along the light direction still cast into it. */
 const NEAR_MARGIN = 3;
 const FAR_MARGIN = 1;
