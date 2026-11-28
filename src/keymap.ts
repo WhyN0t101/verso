@@ -54,3 +54,9 @@ export function isUndoShortcut(press: KeyPress & {shiftKey: boolean}, target: Ke
   if (press.ctrlKey === press.metaKey) return false;
   return !target?.editable;
 }
+/** The Undo button's label and aria-keyshortcuts: the shortcut is shown only on a fine pointer (a touch device has no Ctrl key to press). */
+export function undoButton(platform: string, coarsePointer: boolean): {label: string; keys: string} {
+  const mac = /mac|iphone|ipad|ipod/i.test(platform);
+  const keys = mac ? 'Meta+Z' : 'Control+Z';
+  return {label: coarsePointer ? 'Undo' : mac ? 'Undo (⌘Z)' : 'Undo (Ctrl+Z)', keys};
+}

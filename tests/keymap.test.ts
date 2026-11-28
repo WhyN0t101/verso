@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {isUndoShortcut, shelfKeyAction, type KeyContext, type KeyTarget} from '../src/keymap';
+import {isUndoShortcut, shelfKeyAction, undoButton, type KeyContext, type KeyTarget} from '../src/keymap';
 
 const press = (key: string, mods: Partial<{altKey: boolean; ctrlKey: boolean; metaKey: boolean}> = {}) => ({key, altKey: false, ctrlKey: false, metaKey: false, ...mods});
 const free: KeyContext = {listMode: false, selecting: false, overlayOpen: false};
@@ -56,5 +56,17 @@ describe('isUndoShortcut', () => {
 
   it('leaves the undo of a text field to the field', () => {
     expect(isUndoShortcut(z({ctrlKey: true}), {editable: true, control: false, inPanel: true})).toBe(false);
+  });
+});
+describe('undoButton', () => {
+  it('shows the shortcut on a fine pointer, per platform', () => {
+    expect(undoButton('Win32', false)).toEqual({label: 'Undo (Ctrl+Z)', keys: 'Control+Z'});
+    expect(undoButton('Linux x86_64', false)).toEqual({label: 'Undo (Ctrl+Z)', keys: 'Control+Z'});
+    expect(undoButton('MacIntel', false)).toEqual({label: 'Undo (⌘Z)', keys: 'Meta+Z'});
+  });
+
+  it('keeps the plain label on a touch device, but still names the key for assistive technology', () => {
+    expect(undoButton('Win32', true)).toEqual({label: 'Undo', keys: 'Control+Z'});
+    expect(undoButton('iPhone', true)).toEqual({label: 'Undo', keys: 'Meta+Z'});
   });
 });
