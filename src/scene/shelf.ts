@@ -6,11 +6,13 @@ import {matches} from '../search';
 import {LIGHTS} from '../presets';
 import {createFrameTimer, geometryTotals, measureRafRate} from '../dev/stats';
 import {createRoom} from './room';
+import {LEVELS, createGovernor} from './quality';
+import {SHADOW_SIZES, applyFrustum, fitShadowFrustum, resizeShadowMap} from './shadow';
 import {createWood} from './wood';
 import {DEPTH, PLINTH_H, createWallBuilder, innerWidthFor, widthBucket} from './wallBuild';
 import {createPicking} from './picking';
 import {stepBook, type MotionContext, type MotionResult} from './bookMotion';
-import {createBookTextures} from './bookTextures';
+import {createBookTextures, spineReach} from './bookTextures';
 import type {Entry} from './entry';
 import {aimCamera, createRig, frameFor, frameSpace, isMobile, placeRig, selectionTarget, stepRig} from './camera';
 import {SETTLE_EPS, approach, createFrameLoop, needsAnotherFrame, wakeOn} from './loop';
@@ -55,6 +57,9 @@ export interface Shelf {
   setVisible(on: boolean): void;
 }
 
+/** How far behind the back board and in front of the cornice the shadow box reaches: the wall behind the shelf takes shadows, the floor in front barely does. */
+const SHADOW_BACK = 0.6;
+const SHADOW_FRONT = 0.5;
 // Lights lost an implicit factor of pi when three dropped "legacy" units; this keeps the prototype's look.
 const LIGHT_UNIT = Math.PI;
 
@@ -67,7 +72,9 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
     return null;
   }
   // Phones have the densest screens and the weakest GPUs; 1.5 is sharp enough for a shelf.
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile() ? 1.5 : 2));
+  const basePixelRatio = Math.min(window.devicePixelRatio || 1, isMobile() ? 1.5 : 2);
+  renderer.setPixelRatio(basePixelRatio);
+  const shadowSize: number = SHADOW_SIZES[isMobile() ? 'medium' : 'high'];
   // Filmic tone mapping that keeps hues: lamp light rolls off into highlights instead of clipping flat.
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.shadowMap.enabled = true;
@@ -84,8 +91,26 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
     const t0 = performance.now();
     const drawn = renderer.info.render.frame;
     const more = tick();
-    if (renderer.info.render.frame !== drawn) frameTimer.add(performance.now() - t0);
+    if (renderer.info.render.frame !== drawn) {
+      frameTimer.add(performance.now() - t0);
+      // The interval between drawn frames is what the eye sees; tick time alone misses GPU work still queued.
+      const level = governor.frame(t0 - lastDrawAt, t0);
+      lastDrawAt = t0;
+      if (level !== null) applyLevel(level);
+    }
     return more;
+  }
+  let lastDrawAt = 0;
+  const governor = createGovernor(LEVELS.length);
+  /** Applies a quality level: pixel ratio and shadow map size. Ends with a redraw, so the new size shows at once. */
+  function applyLevel(level: number): void {
+    const l = LEVELS[level] ?? LEVELS[0];
+    if (!l) return;
+    renderer.setPixelRatio(Math.min(basePixelRatio, Math.max(1, basePixelRatio * l.pixelScale)));
+    renderer.setSize(innerWidth, innerHeight, false);
+    resizeShadowMap(key.shadow, Math.round(shadowSize * l.shadowScale));
+    renderer.shadowMap.needsUpdate = true;
+    dirty();
   }
   const loop = createFrameLoop(timedTick);
   /** Starts the loop if it sleeps. The clock restarts so the first frame after a rest is not one long step. */
@@ -110,7 +135,7 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
   const key = new THREE.DirectionalLight(0xffe3bd, 0.85 * LIGHT_UNIT);
   key.position.set(-5, 9, 13);
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.set(shadowSize, shadowSize);
   key.shadow.bias = -0.0004;
   key.shadow.normalBias = 0.02;
   const fillL = new THREE.DirectionalLight(0x9fb4ff, 0.16 * LIGHT_UNIT);
@@ -154,6 +179,8 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
   let pitch = 5;
   let wall: Wall = layoutWall([], 4.2, false);
   let shadowCase = -1;
+  /** World box the shadow map must cover; x follows the camera, y is the wall's height. */
+  const shadowBox = new THREE.Box3(new THREE.Vector3(0, 0, -DEPTH / 2 - SHADOW_BACK), new THREE.Vector3(0, 0, DEPTH / 2 + SHADOW_FRONT));
   let viewKey = '';
   /** What the jump list shows, rebuilt with the wall, so a frame only compares two strings. */
   let sectionsKey = '';
@@ -178,10 +205,8 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
     room.layout({pitch, count: wall.cases.length, floorY: built.baseY - PLINTH_H - 0.01, tops: built.tops, depth: DEPTH});
     viewKey = '';
     shadowCase = -1;
-    // The shadow map covers five cases around the camera and is re-aimed when the nearest case changes.
-    const ext = Math.max(Hs, 5 * pitch) / 2 + 1;
-    Object.assign(key.shadow.camera, {left: -ext, right: ext, top: ext, bottom: -ext, near: 1, far: 45});
-    key.shadow.camera.updateProjectionMatrix();
+    shadowBox.min.y = built.baseY - PLINTH_H - 0.01;
+    shadowBox.max.y = Math.max(...built.tops);
     placeCamera(built.first);
     // Straight away, not on the next frame: a genre edit must show in the jump list at once.
     emitView();
@@ -218,6 +243,8 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
     camera.updateProjectionMatrix();
     const a = w / h;
     const nb = widthBucket(a);
+    // A new aspect changes how much of the wall the camera sees, so the shadow box is fitted again.
+    shadowCase = -1;
     if (nb !== bucket) {
       bucket = nb;
       buildShelf();
@@ -268,6 +295,11 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
       key.position.set(cx - 5, 9, 13);
       key.target.position.set(cx, 0, 0);
       key.target.updateMatrixWorld();
+      // The map covers what the camera can see around this case, not a fixed five cases: more texels where shadows show.
+      const half = spineReach(framing(near).dist, rig.fovT, camera.aspect, pitch) + 1;
+      shadowBox.min.x = cx - half;
+      shadowBox.max.x = cx + half;
+      applyFrustum(key.shadow, fitShadowFrustum(key.position, key.target.position, shadowBox));
       shadowDirty = true;
       dirty();
     }
@@ -352,6 +384,8 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
         }
         return (performance.now() - t0) / n;
       },
+      /** Forces a quality level (0 is full) to measure it; the governor may move it again while the shelf is animating. */
+      setLevel: (level: number) => applyLevel(level),
       /** requestAnimationFrame callbacks per second over `ms` (default 3000). Idle must read 0. */
       idleRafPerSec: (ms = 3000) => measureRafRate(ms, window),
       /** Runs up to n frames of 16 ms each, synchronously, until the shelf is at rest. Returns how many ran. The pane throttles requestAnimationFrame, so measurements drive the loop by hand. */

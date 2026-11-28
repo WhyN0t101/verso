@@ -3,7 +3,7 @@
 //   node scripts/perf.mjs [--url http://localhost:5173] [--books 50,200,500] [--runs 3] [--check] [--browser <path>]
 // With --check it also fails (exit 1) when a count exceeds the ceilings in scripts/perf-ceilings.json or idle rAF/s is not 0.
 import {spawn} from 'node:child_process';
-import {existsSync, mkdtempSync, readFileSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
@@ -16,6 +16,8 @@ const base = opt('url', 'http://localhost:5173');
 const counts = opt('books', '50,200,500').split(',').map(Number);
 const runs = Number(opt('runs', '3'));
 const check = args.includes('--check');
+// --shot <prefix> saves the canvas of each book count's first run as <prefix>-<books>.png, for side-by-side looks.
+const shot = opt('shot', '');
 const width = Number(opt('width', '1280'));
 const height = Number(opt('height', '800'));
 
@@ -92,6 +94,10 @@ for (const n of counts) {
     await send('Page.navigate', {url: `${base}/?books=${n}`});
     await new Promise((r) => setTimeout(r, 3000));
     const r = await evaluate(SETTLE);
+    if (shot && run === 0) {
+      const data = await evaluate('window.__verso.snapshot()');
+      writeFileSync(`${shot}-${n}.png`, Buffer.from(data.split(',')[1], 'base64'));
+    }
     results.push({books: n, run, draws: r.stats.calls, triangles: r.stats.triangles, geometries: r.stats.geometries, geometryMB: +(r.stats.geometryBytes / 1048576).toFixed(2), textures: r.stats.textures, ms: +r.ms.toFixed(1), msShadow: +r.msShadow.toFixed(1), idle: r.idle, rafPerSec: r.raf});
   }
 }
