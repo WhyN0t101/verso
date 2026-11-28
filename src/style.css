@@ -1,4 +1,4 @@
-:root{--serif:Literata,Georgia,serif;--sans:"Atkinson Hyperlegible Next",system-ui,sans-serif;--wall:#18272b;--panel:#223439;--oak:#b9824a;--acc:#f2b650;--ink:#eee7d6;--mute:#a7b6b2;--line:rgba(238,231,214,.14);--r:8px;--r-lg:12px;--ctl:36px;--bar-h:64px;--walnut:linear-gradient(180deg,rgba(46,31,20,.92),rgba(27,18,12,.92));--on-acc:#2a1b0c;--danger:#ff9d8f;--tint:var(--panel);color-scheme:dark}
+:root{--serif:Literata,Georgia,serif;--sans:"Atkinson Hyperlegible Next",system-ui,sans-serif;--wall:#18272b;--panel:#223439;--oak:#b9824a;--acc:#f2b650;--ink:#eee7d6;--mute:#a7b6b2;--line:rgba(238,231,214,.14);--r:8px;--r-lg:12px;--ctl:36px;--bar-h:64px;--walnut:linear-gradient(180deg,rgba(46,31,20,.92),rgba(27,18,12,.92));--on-acc:#2a1b0c;--ring-dark:#1a1209;--danger:#ff9d8f;--tint:var(--panel);color-scheme:dark}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;color:var(--ink);font-family:var(--sans);-webkit-tap-highlight-color:transparent}
 body{background:var(--bg,radial-gradient(ellipse at 50% 28%,#2a4348 0%,#18272b 58%,#0f1a1d 100%))}
@@ -167,8 +167,9 @@ body.list-mode #sections,body.list-mode #sectionBar,body.list-mode #sectionSheet
 
 /* One focus ring for everything, in the lamp colour. */
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-/* The canvas fills the window, so the default ring would sit outside it; draw it inside. */
-canvas#gl:focus-visible{outline-offset:-5px}
+/* The canvas fills the window, so the default ring would sit outside it. The ring is drawn inside as two bands, dark outside and gold inside, so one of them shows against any wall, pale or dark. */
+canvas#gl:focus-visible{outline:none}
+body:has(canvas#gl:focus-visible)::after{content:"";position:fixed;inset:0;z-index:50;pointer-events:none;box-shadow:inset 0 0 0 3px var(--ring-dark),inset 0 0 0 6px var(--acc)}
 /* The panel's tint can be a light yellow, where the gold ring falls just under 3:1; the page ink ring does not. */
 #close:focus-visible{outline-color:var(--ink)}
 /* Shown by index.html from first paint until the fonts and the shelf are ready, then removed by main.ts. */

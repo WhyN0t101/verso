@@ -34,3 +34,12 @@ describe('Close button focus ring on the tinted panel', () => {
     expect(worst).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe('canvas focus ring', () => {
+  it('is a dark band and a gold band, each at 3:1 against the other and the dark band against a white wall', () => {
+    expect(css).toMatch(/body:has\(canvas#gl:focus-visible\)::after\{[^}]*inset 0 0 0 3px var\(--ring-dark\),inset 0 0 0 6px var\(--acc\)/);
+    const dark = lum(hexVar('ring-dark'));
+    expect(contrastRatio(lum(hexVar('acc')), dark)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(1, dark)).toBeGreaterThanOrEqual(3);
+  });
+});
