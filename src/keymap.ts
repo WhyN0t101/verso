@@ -47,3 +47,10 @@ export function keyTargetOf(t: EventTarget | null): KeyTarget | null {
   if (!(t instanceof Element)) return null;
   return {editable: t.closest(FIELD) !== null, control: t.closest('button, a') !== null, inPanel: t.closest('#panel') !== null};
 }
+
+/** Ctrl+Z (Cmd+Z on a Mac) with nothing typed into a field: the keyboard route to the Undo in a toast. Not Shift+Z (redo), and fields keep their own undo. */
+export function isUndoShortcut(press: KeyPress & {shiftKey: boolean}, target: KeyTarget | null): boolean {
+  if (press.key.toLowerCase() !== 'z' || press.shiftKey || press.altKey) return false;
+  if (press.ctrlKey === press.metaKey) return false;
+  return !target?.editable;
+}

@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {shelfKeyAction, type KeyContext, type KeyTarget} from '../src/keymap';
+import {isUndoShortcut, shelfKeyAction, type KeyContext, type KeyTarget} from '../src/keymap';
 
 const press = (key: string, mods: Partial<{altKey: boolean; ctrlKey: boolean; metaKey: boolean}> = {}) => ({key, altKey: false, ctrlKey: false, metaKey: false, ...mods});
 const free: KeyContext = {listMode: false, selecting: false, overlayOpen: false};
@@ -35,5 +35,26 @@ describe('shelfKeyAction', () => {
 
   it('does nothing in list view, in Select mode or with a dialog open', () => {
     for (const ctx of [{...free, listMode: true}, {...free, selecting: true}, {...free, overlayOpen: true}]) expect(shelfKeyAction(press('ArrowRight'), page, ctx)).toBeNull();
+  });
+});
+
+describe('isUndoShortcut', () => {
+  const z = (mods: Partial<{ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean}>, key = 'z') => ({...press(key), shiftKey: false, ...mods});
+
+  it('is Ctrl+Z or Cmd+Z, either letter case', () => {
+    expect(isUndoShortcut(z({ctrlKey: true}), page)).toBe(true);
+    expect(isUndoShortcut(z({metaKey: true}), null)).toBe(true);
+    expect(isUndoShortcut(z({ctrlKey: true}, 'Z'), page)).toBe(true);
+  });
+
+  it('is not plain Z, Shift+Z (redo), Alt+Z, or both modifiers at once', () => {
+    expect(isUndoShortcut(z({}), page)).toBe(false);
+    expect(isUndoShortcut(z({ctrlKey: true, shiftKey: true}), page)).toBe(false);
+    expect(isUndoShortcut(z({ctrlKey: true, altKey: true}), page)).toBe(false);
+    expect(isUndoShortcut(z({ctrlKey: true, metaKey: true}), page)).toBe(false);
+  });
+
+  it('leaves the undo of a text field to the field', () => {
+    expect(isUndoShortcut(z({ctrlKey: true}), {editable: true, control: false, inPanel: true})).toBe(false);
   });
 });

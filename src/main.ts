@@ -5,7 +5,7 @@ import {state, persist, findBook} from './state';
 import {makeBook, updateBook} from './data/books';
 import {countLabel, matchLabel, stepMatch} from './search';
 import type {Status} from './types';
-import {$, downloadBlob, toast, toastAction} from './util';
+import {$, downloadBlob, runToastAction, toast, toastAction} from './util';
 import {createShelf, type Shelf} from './scene/shelf';
 import {initPanel, showPanel, hidePanel, fillPanel} from './ui/panel';
 import {initForm, openForm, closeForm, setGenreOptions} from './ui/form';
@@ -22,7 +22,7 @@ import {applyImport, buildBackup, parseBackup} from './data/backup';
 import {createReminder} from './data/backupReminder';
 import {readLastCase, saveLastCase} from './data/viewMemory';
 import {announce} from './ui/announce';
-import {keyTargetOf, shelfKeyAction} from './keymap';
+import {isUndoShortcut, keyTargetOf, shelfKeyAction} from './keymap';
 
 // First paint must not wait for fonts or the cloth photo, so the page says what it is doing while they load. A static #loading in index.html wins over this one.
 const loadingNote = document.getElementById('loading') ?? document.body.appendChild(Object.assign(document.createElement('div'), {id: 'loading', textContent: 'Loading your shelf…'}));
@@ -447,6 +447,12 @@ addEventListener('keydown', (ev) => {
   shelf.focusBook(id);
   select(id, false);
   announce(shelf.place(id));
+});
+
+// Ctrl/Cmd+Z takes back the last delete while its Undo toast is showing; in a text field the field's own undo wins.
+addEventListener('keydown', (ev) => {
+  if (ev.defaultPrevented || !isUndoShortcut(ev, keyTargetOf(ev.target))) return;
+  if (runToastAction()) ev.preventDefault();
 });
 
 // Every save writes the whole shelf, so a tab that kept editing would erase what another tab saved.
