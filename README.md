@@ -79,4 +79,5 @@ docs/           design notes and plans
 
 - Fonts (Literata for titles and notes, Atkinson Hyperlegible Next for small interface text) are bundled with `@fontsource`; the app waits for them before drawing any canvas.
 - The frame loop sleeps. It draws only while something moves or changed, then schedules no frame at all; any input, state change, resize, arriving texture or cover fade wakes it (`window.__verso.idle()` in dev tells which). An idle shelf costs no CPU.
+- Measuring (dev build only): `window.__verso.stats()` returns draw calls, triangles, textures, geometries, geometry bytes and a smoothed frame time; `idleRafPerSec()` counts `requestAnimationFrame` callbacks (idle must read 0) and `benchMs()` times steady-state renders. `node scripts/perf.mjs --url http://localhost:5173` drives headless Chrome or Edge through `?books=50,200,500` and prints one row per run; it needs no extra package. `--check` compares the counts with `scripts/perf-ceilings.json`.
 - Textures are created lazily: spines for rows near the camera, the cover face on first selection. Textures of deleted or edited books are disposed on rebuild.

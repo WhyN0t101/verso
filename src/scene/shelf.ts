@@ -4,6 +4,7 @@ import type {Book} from '../types';
 import {state} from '../state';
 import {matches} from '../search';
 import {LIGHTS} from '../presets';
+import {createFrameTimer, geometryTotals, measureRafRate} from '../dev/stats';
 import {createRoom} from './room';
 import {createWood} from './wood';
 import {DEPTH, PLINTH_H, createWallBuilder, innerWidthFor, widthBucket} from './wallBuild';
@@ -77,7 +78,16 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
   let force = true;
   let last = performance.now();
   // The loop sleeps when the picture is final and wakes on input or any change; see tick().
-  const loop = createFrameLoop(() => tick());
+  const frameTimer = createFrameTimer();
+  /** One tick, timed. Only ticks that drew count: the last one before sleep draws nothing and would pull the average down. */
+  function timedTick(): boolean {
+    const t0 = performance.now();
+    const drawn = renderer.info.render.frame;
+    const more = tick();
+    if (renderer.info.render.frame !== drawn) frameTimer.add(performance.now() - t0);
+    return more;
+  }
+  const loop = createFrameLoop(timedTick);
   /** Starts the loop if it sleeps. The clock restarts so the first frame after a rest is not one long step. */
   function wake(): void {
     if (!loop.running()) last = performance.now();
@@ -323,14 +333,34 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
         });
         return corners;
       },
-      stats: () => ({...renderer.info.render, textures: renderer.info.memory.textures}),
+      stats: () => ({
+        ...renderer.info.render,
+        textures: renderer.info.memory.textures,
+        ...geometryTotals(scene),
+        /** Smoothed CPU ms of a drawing tick (tick plus render call); GPU time is not included. */
+        frameMs: frameTimer.ms(),
+      }),
+      /** Mean ms of `n` back-to-back renders without a shadow refresh, each followed by gl.finish() so GPU (or software) time counts. Steady-state frame cost, for same-state comparisons only. */
+      benchMs: (n = 20, withShadow = false) => {
+        const gl = renderer.getContext();
+        gl.finish();
+        const t0 = performance.now();
+        for (let i = 0; i < n; i++) {
+          if (withShadow) renderer.shadowMap.needsUpdate = true;
+          renderer.render(scene, camera);
+          gl.finish();
+        }
+        return (performance.now() - t0) / n;
+      },
+      /** requestAnimationFrame callbacks per second over `ms` (default 3000). Idle must read 0. */
+      idleRafPerSec: (ms = 3000) => measureRafRate(ms, window),
       /** Runs up to n frames of 16 ms each, synchronously, until the shelf is at rest. Returns how many ran. The pane throttles requestAnimationFrame, so measurements drive the loop by hand. */
       frames: (n: number) => {
         let ran = 0;
         while (ran < n) {
           last = performance.now() - 16;
           ran++;
-          if (!tick()) break;
+          if (!timedTick()) break;
         }
         return ran;
       },
