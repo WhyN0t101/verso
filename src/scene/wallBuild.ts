@@ -7,7 +7,7 @@ import {SERIF, bookKind, type BookKind} from '../textures/draw';
 import {contactShadow, loadModel, type ModelName} from './assets';
 import {packBookFaces} from './faces';
 import {layoutPlate} from './plate';
-import {CASE_ROWS, caseX, fasciaText, layoutWall, type Wall} from './wall';
+import {CASE_ROWS, caseX, fasciaText, layoutWall, type Bookcase, type Wall} from './wall';
 import {faceColors} from './bookTextures';
 import type {Entry} from './entry';
 import {boardGeo, type Wood} from './wood';
@@ -215,11 +215,128 @@ export function createWallBuilder(d: WallBuilderDeps): WallBuilder {
     pickables.length = 0;
   }
 
+  /** The shape of the wall that every bookcase and book is placed against. */
+  interface WallGeo {
+    innerW: number;
+    Wtot: number;
+    pitch: number;
+    baseY: number;
+  }
+  type Poses = Map<string, {p: THREE.Vector3; r: THREE.Euler; s: number}>;
+
+  /** One bookcase: merged wood, back board, fascia plate and decor. Returns its top and bottom world y, for framing. */
+  function buildBookcase(c: Bookcase, g: WallGeo, build: number): {top: number; bottom: number} {
+    const {innerW, Wtot, pitch, baseY} = g;
+    const rows = c.rows.length;
+    const Hc = rows * ROW_H + BOARD;
+    const yc = baseY + Hc / 2;
+    const ox = caseX(c.index, pitch);
+    // Every wooden part of a bookcase is merged into one mesh (and the shade strips into another): a case costs a few draws, not twenty.
+    const wood: THREE.BufferGeometry[] = [];
+    const shades: THREE.BufferGeometry[] = [];
+    wood.push(boardGeo(SIDE, Hc, DEPTH, ox - (innerW / 2 + SIDE / 2), yc, 0, true));
+    wood.push(boardGeo(SIDE, Hc, DEPTH, ox + innerW / 2 + SIDE / 2, yc, 0, true));
+    frame.add(shadowed(boardGeo(Wtot, Hc, 0.08, ox, yc, -DEPTH / 2 + 0.04), backMat));
+    for (let i = 0; i <= rows; i++) wood.push(boardGeo(innerW, BOARD, DEPTH, ox, baseY + BOARD / 2 + i * ROW_H, 0));
+    for (let i = 0; i < rows; i++) {
+      shades.push(new THREE.PlaneGeometry(innerW, ROW_H - BOARD).translate(ox, baseY + BOARD + (i + 0.5) * ROW_H - BOARD / 2, -DEPTH / 2 + 0.085));
+    }
+    wood.push(boardGeo(Wtot + 0.24, FASCIA_H, DEPTH + 0.12, ox, baseY + Hc + FASCIA_H / 2, 0.03));
+    const crown = baseY + Hc + FASCIA_H;
+    wood.push(boardGeo(Wtot + 0.3, CORNICE_H * 0.45, DEPTH + 0.2, ox, crown + CORNICE_H * 0.225, 0.05));
+    wood.push(boardGeo(Wtot + 0.46, CORNICE_H * 0.55, DEPTH + 0.3, ox, crown + CORNICE_H * 0.725, 0.08));
+    wood.push(boardGeo(Wtot + 0.12, PLINTH_H, DEPTH + 0.06, ox, baseY - PLINTH_H / 2, 0.02));
+    const sign = fasciaText(c.sections);
+    if (sign) frame.add(fasciaPlate(sign, ox, baseY + Hc + FASCIA_H / 2, Wtot, d.maxAniso));
+    for (const bk of c.bookends) {
+      const shelf = baseY + BOARD + (rows - 1 - bk.row) * ROW_H;
+      wood.push(boardGeo(0.05, 1.1, 0.8, ox - innerW / 2 + 0.06 + bk.x + 0.025, shelf + 0.55, -DEPTH / 2 + 0.5));
+    }
+    const merged = mergeGeometries(wood);
+    const shadeMerged = mergeGeometries(shades);
+    wood.forEach((g) => g.dispose());
+    shades.forEach((g) => g.dispose());
+    if (merged) frame.add(shadowed(merged, woodMat));
+    if (shadeMerged) frame.add(new THREE.Mesh(shadeMerged, rowShade));
+    // A vase or plant where a shelf has room beside its last book. Seeded by the case, so they stay put.
+    const choose = rng(hash('decor' + c.index));
+    let placed = 0;
+    c.rows.forEach((row, k) => {
+      if (choose() > 0.55 || placed >= MAX_DECOR) return;
+      const last = row[row.length - 1];
+      if (innerW - (last ? last.x + last.b.w : 0) < DECOR_WIDTH + 0.8) return;
+      const kind = DECOR[Math.floor(choose() * DECOR.length)] ?? DECOR[0];
+      const x = ox + innerW / 2 - 0.6;
+      const y = baseY + BOARD + (rows - 1 - k) * ROW_H;
+      const turn = (choose() - 0.5) * 0.9;
+      if (kind) {
+        loadModel(kind.name, kind.height).then(
+          (m) => {
+            if (build !== buildNo) return;
+            m.position.set(x, y, -DEPTH / 2 + 0.65);
+            m.rotation.y = turn;
+            decorRoot.add(m, contactShadow(kind.height * 0.8, kind.height * 0.8, m.position.x, y + 0.02, m.position.z));
+            d.dirty();
+          },
+          (err: unknown) => console.warn(`model ${kind.name} unavailable`, err),
+        );
+      }
+      placed++;
+    });
+    return {top: baseY + Hc + FASCIA_H + CORNICE_H, bottom: baseY - PLINTH_H};
+  }
+
+  /** Every book standing in its row. A book that was on the wall before keeps its pose, so an edit does not make it jump. */
+  function placeBooks(wall: Wall, g: WallGeo, prev: Poses): void {
+    const {innerW, pitch, baseY} = g;
+    wall.cases.forEach((c) =>
+      c.rows.forEach((row, k) => {
+        const i = c.rows.length - 1 - k;
+        const ox = caseX(c.index, pitch);
+        const floor = baseY + BOARD + i * ROW_H;
+        row.forEach(({b, x: bx}, at) => {
+          // Older books have yellowed pages; the tint multiplies the paper texture.
+          const paper = new THREE.Color(0xffffff).lerp(new THREE.Color(0xe3cf9c), rng(hash(b.id + 'age'))() * 0.9);
+          const pages = new THREE.MeshStandardMaterial({map: pagesTex, color: paper, roughness: 0.95});
+          const binding = BINDING[bookKind(b)];
+          const colors = faceColors(b);
+          const {home: h, lean} = standBook(b, bx, at, row.length, ox, floor, innerW);
+          // Slots follow packBookFaces: cover, back board, spine, then one material for all three paper faces.
+          const mats = [
+            new THREE.MeshStandardMaterial({color: colors[0], roughness: 0.6}),
+            new THREE.MeshStandardMaterial({color: colors[1], roughness: 0.7}),
+            new THREE.MeshStandardMaterial({color: colors[2], roughness: binding.gloss}),
+            pages,
+          ];
+          const geo = new RoundedBoxGeometry(b.w, b.h, b.d, 2, binding.radius);
+          packBookFaces(geo);
+          const mesh = new THREE.Mesh(geo, mats);
+          mesh.castShadow = mesh.receiveShadow = true;
+          mesh.userData = {id: b.id};
+          const grp = new THREE.Group();
+          grp.add(mesh);
+          const home = new THREE.Vector3(...h);
+          grp.position.copy(home);
+          grp.rotation.z = lean;
+          const pv = prev.get(b.id);
+          if (pv) {
+            grp.position.copy(pv.p);
+            grp.rotation.copy(pv.r);
+            grp.scale.setScalar(pv.s);
+          }
+          bookRoot.add(grp);
+          entries.set(b.id, {b, grp, mats, home, base: mats.map((m) => m.color.clone()), tint: new THREE.Color(1, 1, 1), hasSpine: false, hasCover: false, caseIndex: c.index, picked: false, lean, glow: 0, match: true});
+          pickables.push(mesh);
+        });
+      }),
+    );
+  }
+
   return {
     build(books, groupByGenre, innerW) {
       const build = ++buildNo;
       decorRoot.clear();
-      const prev = new Map<string, {p: THREE.Vector3; r: THREE.Euler; s: number}>();
+      const prev: Poses = new Map();
       entries.forEach((e, id) => prev.set(id, {p: e.grp.position.clone(), r: e.grp.rotation.clone(), s: e.grp.scale.x}));
       clearFrame();
       clearBooks();
@@ -230,111 +347,15 @@ export function createWallBuilder(d: WallBuilderDeps): WallBuilder {
       const pitch = Wtot + 0.24;
       // Cases stand on one floor; a shorter last case simply ends lower.
       const baseY = -Hs / 2;
+      const geo: WallGeo = {innerW, Wtot, pitch, baseY};
       const caseView: {cy: number; h: number}[] = [];
       const tops: number[] = [];
       for (const c of wall.cases) {
-        const rows = c.rows.length;
-        const Hc = rows * ROW_H + BOARD;
-        const yc = baseY + Hc / 2;
-        const ox = caseX(c.index, pitch);
-        // Every wooden part of a bookcase is merged into one mesh (and the shade strips into another): a case costs a few draws, not twenty.
-        const wood: THREE.BufferGeometry[] = [];
-        const shades: THREE.BufferGeometry[] = [];
-        wood.push(boardGeo(SIDE, Hc, DEPTH, ox - (innerW / 2 + SIDE / 2), yc, 0, true));
-        wood.push(boardGeo(SIDE, Hc, DEPTH, ox + innerW / 2 + SIDE / 2, yc, 0, true));
-        frame.add(shadowed(boardGeo(Wtot, Hc, 0.08, ox, yc, -DEPTH / 2 + 0.04), backMat));
-        for (let i = 0; i <= rows; i++) wood.push(boardGeo(innerW, BOARD, DEPTH, ox, baseY + BOARD / 2 + i * ROW_H, 0));
-        for (let i = 0; i < rows; i++) {
-          shades.push(new THREE.PlaneGeometry(innerW, ROW_H - BOARD).translate(ox, baseY + BOARD + (i + 0.5) * ROW_H - BOARD / 2, -DEPTH / 2 + 0.085));
-        }
-        wood.push(boardGeo(Wtot + 0.24, FASCIA_H, DEPTH + 0.12, ox, baseY + Hc + FASCIA_H / 2, 0.03));
-        const crown = baseY + Hc + FASCIA_H;
-        wood.push(boardGeo(Wtot + 0.3, CORNICE_H * 0.45, DEPTH + 0.2, ox, crown + CORNICE_H * 0.225, 0.05));
-        wood.push(boardGeo(Wtot + 0.46, CORNICE_H * 0.55, DEPTH + 0.3, ox, crown + CORNICE_H * 0.725, 0.08));
-        wood.push(boardGeo(Wtot + 0.12, PLINTH_H, DEPTH + 0.06, ox, baseY - PLINTH_H / 2, 0.02));
-        const sign = fasciaText(c.sections);
-        if (sign) frame.add(fasciaPlate(sign, ox, baseY + Hc + FASCIA_H / 2, Wtot, d.maxAniso));
-        for (const bk of c.bookends) {
-          const shelf = baseY + BOARD + (rows - 1 - bk.row) * ROW_H;
-          wood.push(boardGeo(0.05, 1.1, 0.8, ox - innerW / 2 + 0.06 + bk.x + 0.025, shelf + 0.55, -DEPTH / 2 + 0.5));
-        }
-        const merged = mergeGeometries(wood);
-        const shadeMerged = mergeGeometries(shades);
-        wood.forEach((g) => g.dispose());
-        shades.forEach((g) => g.dispose());
-        if (merged) frame.add(shadowed(merged, woodMat));
-        if (shadeMerged) frame.add(new THREE.Mesh(shadeMerged, rowShade));
-        // A vase or plant where a shelf has room beside its last book. Seeded by the case, so they stay put.
-        const choose = rng(hash('decor' + c.index));
-        let placed = 0;
-        c.rows.forEach((row, k) => {
-          if (choose() > 0.55 || placed >= MAX_DECOR) return;
-          const last = row[row.length - 1];
-          if (innerW - (last ? last.x + last.b.w : 0) < DECOR_WIDTH + 0.8) return;
-          const kind = DECOR[Math.floor(choose() * DECOR.length)] ?? DECOR[0];
-          const x = ox + innerW / 2 - 0.6;
-          const y = baseY + BOARD + (rows - 1 - k) * ROW_H;
-          const turn = (choose() - 0.5) * 0.9;
-          if (kind) {
-            loadModel(kind.name, kind.height).then(
-              (m) => {
-                if (build !== buildNo) return;
-                m.position.set(x, y, -DEPTH / 2 + 0.65);
-                m.rotation.y = turn;
-                decorRoot.add(m, contactShadow(kind.height * 0.8, kind.height * 0.8, m.position.x, y + 0.02, m.position.z));
-                d.dirty();
-              },
-              (err: unknown) => console.warn(`model ${kind.name} unavailable`, err),
-            );
-          }
-          placed++;
-        });
-        const top = baseY + Hc + FASCIA_H + CORNICE_H;
-        const bottom = baseY - PLINTH_H;
+        const {top, bottom} = buildBookcase(c, geo, build);
         tops.push(top);
         caseView.push({cy: (top + bottom) / 2, h: top - bottom + VIEW_MARGIN});
       }
-      wall.cases.forEach((c) =>
-        c.rows.forEach((row, k) => {
-          const i = c.rows.length - 1 - k;
-          const ox = caseX(c.index, pitch);
-          const floor = baseY + BOARD + i * ROW_H;
-          row.forEach(({b, x: bx}, at) => {
-            // Older books have yellowed pages; the tint multiplies the paper texture.
-            const paper = new THREE.Color(0xffffff).lerp(new THREE.Color(0xe3cf9c), rng(hash(b.id + 'age'))() * 0.9);
-            const pages = new THREE.MeshStandardMaterial({map: pagesTex, color: paper, roughness: 0.95});
-            const binding = BINDING[bookKind(b)];
-            const colors = faceColors(b);
-            const {home: h, lean} = standBook(b, bx, at, row.length, ox, floor, innerW);
-            // Slots follow packBookFaces: cover, back board, spine, then one material for all three paper faces.
-            const mats = [
-              new THREE.MeshStandardMaterial({color: colors[0], roughness: 0.6}),
-              new THREE.MeshStandardMaterial({color: colors[1], roughness: 0.7}),
-              new THREE.MeshStandardMaterial({color: colors[2], roughness: binding.gloss}),
-              pages,
-            ];
-            const geo = new RoundedBoxGeometry(b.w, b.h, b.d, 2, binding.radius);
-            packBookFaces(geo);
-            const mesh = new THREE.Mesh(geo, mats);
-            mesh.castShadow = mesh.receiveShadow = true;
-            mesh.userData = {id: b.id};
-            const grp = new THREE.Group();
-            grp.add(mesh);
-            const home = new THREE.Vector3(...h);
-            grp.position.copy(home);
-            grp.rotation.z = lean;
-            const pv = prev.get(b.id);
-            if (pv) {
-              grp.position.copy(pv.p);
-              grp.rotation.copy(pv.r);
-              grp.scale.setScalar(pv.s);
-            }
-            bookRoot.add(grp);
-            entries.set(b.id, {b, grp, mats, home, base: mats.map((m) => m.color.clone()), tint: new THREE.Color(1, 1, 1), hasSpine: false, hasCover: false, caseIndex: c.index, picked: false, lean, glow: 0, match: true});
-            pickables.push(mesh);
-          });
-        }),
-      );
+      placeBooks(wall, geo, prev);
       return {wall, innerW, Hs, Wtot, pitch, baseY, caseView, tops, sectionsKey, first: prev.size === 0};
     },
   };
