@@ -141,9 +141,9 @@ export function fillPanel(b: Book): void {
 }
 
 /**
- * Opens the panel on a book. With ocus (the default) keyboard focus moves to the Close button and the element that had it is remembered,
- * so closing puts focus back there: a keyboard user who opened a book from the list lands in the panel, not 500 rows away.
- * Shelf keyboard moves pass ocus: false, because arrow keys must keep working on the canvas.
+ * Opens the panel on a book. With `focus` (list opens) keyboard focus moves to the Close button and the element that had it is remembered,
+ * so closing puts focus back there if it is still in the panel: a keyboard user who opened a book from the list lands in the panel, not 500 rows away.
+ * Pointer taps on the canvas and shelf keyboard moves pass `focus = false`: focus stays where the arrow keys work.
  */
 export function showPanel(b: Book, focus = true): void {
   const wasOpen = panel.classList.contains('open');
