@@ -384,6 +384,24 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
         }
         return (performance.now() - t0) / n;
       },
+      /** Loses and restores the WebGL context. Resolves with how many frames the loop drew by itself after the restore, and whether a fresh render matches the picture from before the loss. */
+      contextCycle: async () => {
+        const lose = renderer.getContext().getExtension('WEBGL_lose_context');
+        if (!lose) return null;
+        const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+        const before = (() => {
+          renderer.render(scene, camera);
+          return canvas.toDataURL('image/png');
+        })();
+        lose.loseContext();
+        await wait(200);
+        const framesAtRestore = frameTimer.frames();
+        lose.restoreContext();
+        await wait(1000);
+        const drawnByLoop = frameTimer.frames() - framesAtRestore;
+        renderer.render(scene, camera);
+        return {drawnByLoop, same: canvas.toDataURL('image/png') === before};
+      },
       /** Forces a quality level (0 is full) to measure it; the governor may move it again while the shelf is animating. */
       setLevel: (level: number) => applyLevel(level),
       /** requestAnimationFrame callbacks per second over `ms` (default 3000). Idle must read 0. */

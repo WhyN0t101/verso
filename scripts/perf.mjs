@@ -18,6 +18,8 @@ const runs = Number(opt('runs', '3'));
 const check = args.includes('--check');
 // --shot <prefix> saves the canvas of each book count's first run as <prefix>-<books>.png, for side-by-side looks.
 const shot = opt('shot', '');
+// --eval "<js>" runs an expression in the settled page and prints its result, e.g. "window.__verso.contextCycle()".
+const extra = opt('eval', '');
 const width = Number(opt('width', '1280'));
 const height = Number(opt('height', '800'));
 
@@ -94,6 +96,7 @@ for (const n of counts) {
     await send('Page.navigate', {url: `${base}/?books=${n}`});
     await new Promise((r) => setTimeout(r, 3000));
     const r = await evaluate(SETTLE);
+    if (extra) console.log(`${n} books, ${extra}:`, JSON.stringify(await evaluate(extra)));
     if (shot && run === 0) {
       const data = await evaluate('window.__verso.snapshot()');
       writeFileSync(`${shot}-${n}.png`, Buffer.from(data.split(',')[1], 'base64'));
