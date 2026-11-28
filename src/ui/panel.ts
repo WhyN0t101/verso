@@ -20,6 +20,8 @@ let delArm = false;
 let delTimer = 0;
 let saveTimer = 0;
 let notesPending = false;
+/** What had focus when the panel opened, to give it back on close. */
+let opener: HTMLElement | null = null;
 
 function renderStars(b: Book): void {
   const box = $('pStars');
@@ -138,13 +140,29 @@ export function fillPanel(b: Book): void {
   renderStatus(b);
 }
 
-export function showPanel(b: Book): void {
+/**
+ * Opens the panel on a book. With ocus (the default) keyboard focus moves to the Close button and the element that had it is remembered,
+ * so closing puts focus back there: a keyboard user who opened a book from the list lands in the panel, not 500 rows away.
+ * Shelf keyboard moves pass ocus: false, because arrow keys must keep working on the canvas.
+ */
+export function showPanel(b: Book, focus = true): void {
+  const wasOpen = panel.classList.contains('open');
   fillPanel(b);
   panel.classList.add('open');
+  if (!focus) return;
+  if (!wasOpen) {
+    const active = document.activeElement;
+    opener = active instanceof HTMLElement && active !== document.body ? active : null;
+  }
+  $('close').focus();
 }
 
 export function hidePanel(): void {
   current = null;
   panel.classList.remove('open');
   resetDelete();
+  const back = opener;
+  opener = null;
+  // The opener may be gone (the list was redrawn while the panel was open); then focus stays where the browser put it.
+  if (back?.isConnected) back.focus();
 }

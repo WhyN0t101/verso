@@ -46,12 +46,13 @@ const tip = $('tip');
 let shelf: Shelf | null = null;
 let listMode = false;
 
-function select(id: string): void {
+/** Opens a book. Shelf arrow-key moves pass ocus: false so the arrow keys keep working on the canvas. */
+function select(id: string, focus = true): void {
   const b = findBook(id);
   if (!b) return;
   state.sel = id;
   shelf?.wake();
-  showPanel(b);
+  showPanel(b, focus);
   hint.style.opacity = '0';
   tip.style.opacity = '0';
   document.body.classList.add('book-open');
@@ -427,7 +428,7 @@ addEventListener('keydown', (ev) => {
     return;
   }
   shelf.focusBook(id);
-  select(id);
+  select(id, false);
   announce(shelf.place(id));
 });
 

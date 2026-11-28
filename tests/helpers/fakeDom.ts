@@ -22,6 +22,7 @@ export class FakeElement {
   textContent = '';
   value = '';
   disabled = false;
+  isConnected = true;
   className = '';
   type = '';
   title = '';
