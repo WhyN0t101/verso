@@ -25,12 +25,12 @@ export function parseBackup(text: string): ParsedBackup {
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error('That file is not valid JSON.');
+    throw new Error('That file is not valid JSON. It may be damaged or not a backup; choose a file saved with Export backup.');
   }
   const o = asRecord(data);
-  if (o.app !== APP || !Array.isArray(o.books)) throw new Error('That file is not a Verso backup.');
-  if (typeof o.version === 'number' && o.version > VERSION) throw new Error('That backup was made by a newer version of Verso.');
-  if (o.books.length > MAX_BOOKS) throw new Error('That backup holds too many books.');
+  if (o.app !== APP || !Array.isArray(o.books)) throw new Error('That file is not a Verso backup. Choose a file saved with Export backup.');
+  if (typeof o.version === 'number' && o.version > VERSION) throw new Error('That backup was made by a newer version of Verso. Reload the page to get the latest version, then import it again.');
+  if (o.books.length > MAX_BOOKS) throw new Error(`That backup holds more than ${MAX_BOOKS} books, which is more than Verso opens.`);
   const books = sanitizeBooks(o.books);
   return {books, settings: o.settings ? sanitizeSettings(o.settings) : null, skipped: o.books.length - books.length};
 }

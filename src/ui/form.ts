@@ -2,7 +2,8 @@ import type {Book, BookDraft, Tone} from '../types';
 import type {CoverChoice as Candidate} from '../api';
 import {$} from '../util';
 import {GENRES} from '../../shared/genres';
-import {WorkerDownError, fetchCoverChoices, fetchWork, searchBooks, type SearchResult} from '../api';
+import {failureMessage, isOnline} from '../errors';
+import {fetchCoverChoices, fetchWork, searchBooks, type SearchResult} from '../api';
 import {dominantTone, loadCover} from '../covers';
 
 type Input = HTMLInputElement | HTMLTextAreaElement;
@@ -28,9 +29,6 @@ let coverReady: Promise<void> = Promise.resolve();
 
 /** Fields the user typed in since the last pick; auto-fill never overwrites these. */
 const touched = new Set<string>();
-
-/** In dev the real cause (Worker not running) beats the generic wording. */
-const why = (err: unknown, fallback: string): string => (err instanceof WorkerDownError ? err.message : fallback);
 
 let retryFn: (() => void) | null = null;
 
@@ -76,7 +74,7 @@ async function runSearch(q: string): Promise<void> {
     if (ctl.signal.aborted) return;
     console.warn('book search failed', err);
     renderResults([]);
-    setStatus(why(err, 'Search is unavailable right now. Retry, or fill in the details by hand.'), () => void runSearch(q));
+    setStatus(failureMessage(err, isOnline(), 'Search is unavailable right now. Retry, or fill in the details by hand.', 'Retry when you are back online, or fill in the details by hand.'), () => void runSearch(q));
   }
 }
 
@@ -127,7 +125,7 @@ async function changeCover(): Promise<void> {
     if (ctl.signal.aborted) return;
     console.warn('cover choices failed', err);
     renderCoverChoices([]);
-    setStatus(why(err, 'Could not load covers right now.'), () => void changeCover());
+    setStatus(failureMessage(err, isOnline(), 'Could not load covers right now.', 'Covers need a connection. Retry when you are back online.'), () => void changeCover());
   }
 }
 
@@ -140,7 +138,7 @@ function pickCover(url: string | null): void {
     if (!img) {
       cover = null;
       showCover();
-      setStatus('That book has no usable cover. A generated one will be used.');
+      setStatus(isOnline() ? 'That book has no usable cover. A generated one will be used.' : 'You are offline, so the cover could not load. A generated one will be used.');
       return;
     }
     cover.tone = dominantTone(img);
@@ -180,7 +178,7 @@ async function lookupSummary(r: SearchResult): Promise<void> {
   } catch (err) {
     if (ctl.signal.aborted) return;
     console.warn('summary lookup failed', err);
-    setStatus(why(err, 'Could not load a summary. Retry, or write your own.'), () => void lookupSummary(r));
+    setStatus(failureMessage(err, isOnline(), 'Could not load a summary. Retry, or write your own.', 'Write your own summary, or retry when you are back online.'), () => void lookupSummary(r));
   }
 }
 
