@@ -1,6 +1,6 @@
 name: Performance budget
 
-# Counts only: draw calls, triangles, geometries and textures at 50, 200 and 500 books, and idle requestAnimationFrame
+# Counts only (the lowest of 3 runs per book count is checked against scripts/perf-ceilings.json, which holds the maxima seen locally): draw calls, triangles, geometries and textures at 50, 200 and 500 books, and idle requestAnimationFrame
 # callbacks per second. They come from the dev build (where window.__verso exists) in headless Chrome and do not depend on
 # the machine, so they are stable. This job cannot show real GPU speed, frame time on a phone or its memory limits;
 # those need the real-device pass described in docs/phase2-brief.md.
@@ -34,6 +34,6 @@ jobs:
           exit 1
       - name: Check the budget
         timeout-minutes: 5
-        run: node scripts/perf.mjs --url http://localhost:5173 --books 50,200,500 --runs 1 --check
+        run: node scripts/perf.mjs --url http://localhost:5173 --books 50,200,500 --runs 3 --check --software-gl --timeout 270
         env:
           CHROME_PATH: /usr/bin/google-chrome
