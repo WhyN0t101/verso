@@ -164,6 +164,8 @@ body.list-mode #sections,body.list-mode #sectionBar,body.list-mode #sectionSheet
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 /* The canvas fills the window, so the default ring would sit outside it; draw it inside. */
 canvas#gl:focus-visible{outline-offset:-5px}
+/* The panel's tint can be a light yellow, where the gold ring falls just under 3:1; the page ink ring does not. */
+#close:focus-visible{outline-color:var(--ink)}
 /* Shown by index.html from first paint until the fonts and the shelf are ready, then removed by main.ts. */
 #loading{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:var(--r);padding:10px 18px;font:500 15px var(--sans);pointer-events:none}
 html{scrollbar-color:#3d5a60 transparent;scrollbar-width:thin}
