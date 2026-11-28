@@ -22,7 +22,7 @@ import {applyImport, buildBackup, parseBackup} from './data/backup';
 import {createReminder} from './data/backupReminder';
 import {readLastCase, saveLastCase} from './data/viewMemory';
 import {announce} from './ui/announce';
-import type {NavKey} from './scene/nav';
+import {keyTargetOf, shelfKeyAction} from './keymap';
 
 // First paint must not wait for fonts or the cloth photo, so the page says what it is doing while they load. A static #loading in index.html wins over this one.
 const loadingNote = document.getElementById('loading') ?? document.body.appendChild(Object.assign(document.createElement('div'), {id: 'loading', textContent: 'Loading your shelf…'}));
@@ -424,17 +424,15 @@ addEventListener('keydown', (ev) => {
   }
 });
 
-const NAV_KEYS: Record<string, NavKey> = {ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', PageDown: 'caseNext', PageUp: 'casePrev'};
 const overlayOpen = (): boolean => ['modal', 'export', 'style'].some((id) => !$(id).classList.contains('hidden'));
 
-// Keyboard on the shelf. Only when focus is on the page or the canvas, never inside a field, button or dialog, so it cannot steal keys from the interface.
+// Keyboard on the shelf; shelfKeyAction (keymap.ts) decides which key presses belong to it.
 addEventListener('keydown', (ev) => {
-  const nav = NAV_KEYS[ev.key];
-  if (!shelf || (!nav && ev.key !== 'Home')) return;
-  if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || listMode || state.selecting || overlayOpen()) return;
-  if (ev.target instanceof Element && ev.target.closest('input, textarea, select, button, a, [contenteditable]')) return;
+  if (!shelf || ev.defaultPrevented) return;
+  const nav = shelfKeyAction(ev, keyTargetOf(ev.target), {listMode, selecting: state.selecting, overlayOpen: overlayOpen()});
+  if (!nav) return;
   ev.preventDefault();
-  if (!nav) {
+  if (nav === 'home') {
     // Reset the view: close the open book and go back to the first bookcase.
     if (state.sel) deselect();
     shelf.focusCase(0);
