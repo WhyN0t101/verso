@@ -69,6 +69,11 @@ export class FakeElement {
   querySelector(): FakeElement | null {
     return null;
   }
+  /** Only class selectors of one class (".opt"); matches this element's own className, enough for ui code that looks up the button a click landed on. */
+  closest(selector: string): FakeElement | null {
+    const cls = selector.startsWith('.') ? selector.slice(1) : '';
+    return cls && this.className.split(/\s+/).includes(cls) ? this : null;
+  }
   /** Fires the listeners of `type`; `target` defaults to this element. */
   fire(type: string, extra: Partial<FakeEvent> = {}): void {
     const ev: FakeEvent = {target: this, stopPropagation() {}, preventDefault() {}, ...extra};
