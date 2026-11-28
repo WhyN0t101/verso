@@ -1,0 +1,39 @@
+name: Performance budget
+
+# Counts only (the lowest of 3 runs per book count is checked against scripts/perf-ceilings.json, which holds the maxima seen locally): draw calls, triangles, geometries and textures at 50, 200 and 500 books, and idle requestAnimationFrame
+# callbacks per second. They come from the dev build (where window.__verso exists) in headless Chrome and do not depend on
+# the machine, so they are stable. This job cannot show real GPU speed, frame time on a phone or its memory limits;
+# those need the real-device pass described in docs/phase2-brief.md.
+# Kept apart from ci.yml so the three gates (typecheck, test, build) stay as they are. No browser package is installed:
+# scripts/perf.mjs speaks the DevTools protocol to the Chrome that ships with the runner.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  budget:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - name: Start the dev server
+        run: |
+          npx vite --port 5173 --strictPort > vite.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:5173/ > /dev/null && exit 0; sleep 1; done
+          cat vite.log
+          exit 1
+      - name: Check the budget
+        timeout-minutes: 5
+        run: node scripts/perf.mjs --url http://localhost:5173 --books 50,200,500 --runs 3 --check --software-gl --timeout 270
+        env:
+          CHROME_PATH: /usr/bin/google-chrome

@@ -58,6 +58,21 @@ describe('export dialog', () => {
     expect(dom.el('exImg').getAttribute('src')).toBeNull();
   });
 
+  it('frees the card image and its URL when the dialog closes, and ignores a render that finishes later', async () => {
+    const created = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:card');
+    const revoked = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    drawCard.mockReturnValue(canvasOf(new Blob(['one'])));
+    const {openExport, closeExport} = await open();
+    openExport(book);
+    await settle();
+    closeExport();
+    expect(revoked).toHaveBeenCalledWith('blob:card');
+    openExport(book);
+    closeExport();
+    await settle();
+    expect(created).toHaveBeenCalledTimes(1);
+  });
+
   it('replaces "Preparing" with an error when drawing fails or the canvas yields no image', async () => {
     const {openExport} = await open();
     drawCard.mockImplementation(() => {

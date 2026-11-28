@@ -9,10 +9,16 @@
 </head>
 <body>
 <canvas id="gl"></canvas>
+<div id="loading" role="status">Loading your shelf…</div>
 
 <header id="bar">
   <div class="brand"><span>Verso</span><small id="count"></small></div>
   <input id="q" type="search" placeholder="Search books" autocomplete="off" aria-label="Search books">
+  <div id="searchNav" role="group" aria-label="Search results">
+    <button class="btn icon" id="searchPrev" type="button" aria-label="Previous match" disabled>&#8249;</button>
+    <span id="searchCount"></span>
+    <button class="btn icon" id="searchNext" type="button" aria-label="Next match" disabled>&#8250;</button>
+  </div>
   <div id="statusChips" role="group" aria-label="Filter by reading status"></div>
   <button class="btn" id="selectBtn">Select</button>
   <button class="btn" id="styleBtn">Style</button>
@@ -31,7 +37,7 @@
   <input id="importFile" type="file" accept="application/json,.json" class="hidden">
 </nav>
 
-<div id="listView" class="hidden" role="list"></div>
+<div id="listView" class="hidden" role="list" aria-label="Your books"></div>
 
 <div id="selbar" class="hidden" role="toolbar" aria-label="Select books">
   <span id="selCount" aria-live="polite">0 selected</span>
@@ -148,7 +154,7 @@
     </div>
     <div class="seg" id="exThemes" role="group" aria-label="Theme"></div>
     <img id="exImg" alt="Preview of the post image">
-    <p id="exMsg"></p>
+    <p id="exMsg" role="status"></p>
     <div class="row">
       <button class="btn primary hidden" id="exShare">Share</button>
       <button class="btn primary" id="exDownload">Download PNG</button>

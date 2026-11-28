@@ -41,3 +41,27 @@ describe('list rows in select mode', () => {
     expect(rows().map((r) => r.getAttribute('aria-pressed'))).toEqual([null, null]);
   });
 });
+
+describe('list rows and the open book', () => {
+  it('mark the open book with aria-current and no other row', async () => {
+    const {state, renderList} = await render();
+    state.sel = 'b';
+    renderList(() => undefined);
+    expect(rows().map((r) => r.getAttribute('aria-current'))).toEqual([null, 'true']);
+    state.sel = null;
+  });
+
+  it('follow the selection when it changes without a re-render', async () => {
+    const {state, renderList} = await render();
+    const {markOpenRow} = await import('../src/ui/list');
+    state.sel = null;
+    renderList(() => undefined);
+    expect(rows().map((r) => r.getAttribute('aria-current'))).toEqual([null, null]);
+    state.sel = 'a';
+    markOpenRow();
+    expect(rows().map((r) => r.getAttribute('aria-current'))).toEqual(['true', null]);
+    state.sel = null;
+    markOpenRow();
+    expect(rows().map((r) => r.getAttribute('aria-current'))).toEqual([null, null]);
+  });
+});

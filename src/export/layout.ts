@@ -43,3 +43,8 @@ export function fitCover(i: FitInput): {cover: number; quoteLines: number} {
   }
   return {cover: i.minCover, quoteLines: 0};
 }
+
+/** Half of the free vertical space, so a card with little to say sits in the middle of its frame instead of hanging from the top. */
+export function centerOffset(top: number, bottom: number, contentH: number): number {
+  return Math.max(0, Math.floor((bottom - top - contentH) / 2));
+}

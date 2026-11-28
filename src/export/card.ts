@@ -1,6 +1,6 @@
 import type {Book} from '../types';
 import {SANS, SERIF, drawCover, roundRect, wrapAll, wrapLines} from '../textures/draw';
-import {cardQuote, fitCover} from './layout';
+import {cardQuote, centerOffset, fitCover} from './layout';
 import {finishedLabel} from '../data/books';
 import {themeById, type ThemeId} from './themes';
 
@@ -85,30 +85,34 @@ export function drawCard(b: Book, fmt: CardFormat, cover: HTMLImageElement | nul
     quoteLines = fit.quoteLines;
   }
 
+  // The text block under the cover (or beside it, on Square) is as tall as it is; whatever is left over goes above and below.
+  const textH = headH + quoteLines * nlh;
+  const contentH = square ? Math.max(ch, 40 + textH) : ch + 78 + shelfGap + textH - 40;
+  const top = cy + centerOffset(cy, bottom, contentH);
   const cx = square ? pad : (W - cw) / 2;
   g.save();
   g.shadowColor = 'rgba(0,0,0,.6)';
   g.shadowBlur = theme.shadow;
   g.shadowOffsetY = theme.shadow / 2;
-  roundRect(g, cx, cy, cw, ch, 10);
+  roundRect(g, cx, top, cw, ch, 10);
   g.fillStyle = '#000';
   g.fill();
   g.restore();
   g.save();
-  roundRect(g, cx, cy, cw, ch, 10);
+  roundRect(g, cx, top, cw, ch, 10);
   g.clip();
-  g.drawImage(face, cx, cy, cw, ch);
+  g.drawImage(face, cx, top, cw, ch);
   const hg = g.createLinearGradient(cx, 0, cx + cw * 0.1, 0);
   hg.addColorStop(0, 'rgba(0,0,0,.35)');
   hg.addColorStop(0.35, 'rgba(255,255,255,.16)');
   hg.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = hg;
-  g.fillRect(cx, cy, cw * 0.1, ch);
+  g.fillRect(cx, top, cw * 0.1, ch);
   g.restore();
-  if (theme.plank) drawPlank(g, square ? pad / 2 : 36, cy + ch, square ? cx + cw + pad / 2 : W - 36);
+  if (theme.plank) drawPlank(g, square ? pad / 2 : 36, top + ch, square ? cx + cw + pad / 2 : W - 36);
 
   const tx = square ? cx + cw + 64 : W / 2;
-  let y = square ? cy + 40 : cy + ch + 78 + shelfGap;
+  let y = square ? top + 40 : top + ch + 78 + shelfGap;
   g.textAlign = align;
 
   if (b.rating > 0) {

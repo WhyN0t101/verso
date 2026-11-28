@@ -1,17 +1,16 @@
 # Phase 2 brief: 3D performance and quality of life
 
-Status: draft. Phase 1 is merged into `main` (pull request #4). Rules in `AGENTS.md` apply to everything here.
+Status: approved for work. Phase 1 is merged into `main` (pull request #4). Rules in `AGENTS.md` apply to everything here.
 
 ## Goal
 
 500 books run smoothly on a mid-range laptop and a phone, with no visual regression, plus a set of small quality-of-life improvements. No new product features.
 
-## Open decisions (the owner decides before the brief is sent)
+## Decisions (made by the owner on 28 November 2026)
 
-1. **Quantised book sizes.** Every book gets continuous random `w`, `h` and `d` in `makeBook` (`src/data/books.ts`), so almost no two books share a geometry. Sharing geometry by exact size will not lower the geometry count. Options: (a) quantise sizes to a few steps per binding, which changes the look slightly and touches `src/data/`; (b) drop the "geometry count lower than baseline" criterion and rely on instancing later. Default if undecided: (b).
-2. **Instancing.** `InstancedMesh` and a texture atlas are a design step of their own because per-book spine textures conflict with a shared material. Default if undecided: not in this phase, only a written design note.
-
-3. **CI performance budget (needs owner approval first).** Adding it requires Playwright as a new dev dependency and an edit to `.github/workflows/ci.yml`, both normally off limits. Do not start it until the owner approves, with the package size and licence reported. Scope: a separate CI job, kept apart from the three existing gates, that loads `?books=500` in headless Chrome against a dev build (where `stats()` exists) and fails when draw calls, triangles, geometries or textures exceed ceilings recorded from the Part A baseline, or when idle callbacks per second is not 0. These counts do not depend on hardware, so they are stable. Cache the browser download. Later and optional, as warnings only: a base-versus-PR frame-time comparison in the same job with a generous margin and repeated runs, CPU throttling with a mobile viewport, and Lighthouse CI for bundle size and first paint. CI cannot show real GPU behaviour or phone memory limits; say so in the job's documentation and test on real devices separately.
+1. **Quantised book sizes: no.** Every book gets continuous random `w`, `h` and `d` in `makeBook` (`src/data/books.ts`), stored in `localStorage`, so almost no two books share a geometry. Quantising would change the look of existing shelves or need a data migration. The goal "geometry count lower than baseline" is dropped. Instead, Part A adds geometry count and geometry memory to the baseline, and the goal is that measured geometry memory does not rise. Revisit only if those numbers show a real cost, with a before and after comparison.
+2. **Instancing: not in this phase.** `InstancedMesh` and a texture atlas are a design step of their own because per-book spine textures conflict with a shared material. Only a written design note is in scope.
+3. **CI performance budget: approved, with conditions.** Playwright may be added as a dev dependency and `.github/workflows/ci.yml` may be edited for a separate job. Before the dependency is installed, the agent reports the package size and licence and asks the orchestrator, who confirms with the owner; the single `npm install` is run once in the main checkout, never per worktree. Scope: a separate CI job, kept apart from the three existing gates, that loads `?books=500` in headless Chrome against a dev build (where `stats()` exists) and fails when draw calls, triangles, geometries or textures exceed ceilings recorded from the Part A baseline, or when idle callbacks per second is not 0. These counts do not depend on hardware, so they are stable. Cache the browser download. Later and optional, as warnings only: a base-versus-PR frame-time comparison in the same job with a generous margin and repeated runs, CPU throttling with a mobile viewport, and Lighthouse CI for bundle size and first paint. CI cannot show real GPU behaviour or phone memory limits; say so in the job's documentation and test on real devices separately.
 
 ## Ground rules
 
@@ -42,7 +41,7 @@ Status: draft. Phase 1 is merged into `main` (pull request #4). Rules in `AGENTS
 5. **Texture memory.** Report the GPU memory of spine and cover textures. Evaluate compressed formats (KTX2 / Basis) and anisotropy on far books; adopt only with a measurement and with the loader loaded on demand.
 6. **Upload spikes.** Make sure edits, imports and cover arrival share the per-frame upload budget so two large texture uploads never land in one frame.
 7. **Context loss and visibility.** Verify WebGL context loss and restore, and that nothing runs while the tab is hidden.
-8. **Geometry sharing (depends on open decision 1).** If quantisation is accepted, cache geometry by width, height, depth, segments and radius with reference-aware disposal. Do not scale a shared geometry, because scaling distorts the corner radius. Apply the same reuse to repeated shelf boards and decor where the geometry is identical.
+8. **Geometry sharing (decision 1: no quantisation).** Measure geometry count and geometry memory and report them. Without quantised sizes, books almost never share a geometry, so only repeated shelf boards, decor and other identical geometry are shared, cached by width, height, depth, segments and radius with reference-aware disposal. Never scale a shared geometry, because scaling distorts the corner radius. The goal is that measured geometry memory does not rise.
 9. **Instancing design note.** Written only: how an atlas and `InstancedMesh` would work with per-book spine textures, what it would save, what it would risk. No code.
 
 ## Part C: quality of life
@@ -77,14 +76,15 @@ Cautions where the skills disagree with this project:
 - `majidmanzarpour/threejs-qa-release` is built for games, relies on a packaged inspection script and force-install commands, and is too heavy here. Do not run it.
 - Skip the skills on R3F, shaders, postprocessing, animation, WebGPU and game systems; they do not apply to this app.
 
-## Targets (proposed; the owner confirms before work starts)
+## Targets (confirmed by the owner, with the two exceptions below)
 
 "Smooth" needs numbers. The first four are today's measured values at 500 books with default settings (second audit, November 2026, software rendering), proposed as ceilings that must not rise. The rest are to be measured in Part A and then agreed.
 
 - Idle `requestAnimationFrame` callbacks per second: 0.
 - Draw calls at 500 books: at most 503. At 60 books: at most 255.
 - Textures at 500 books: at most 130.
-- Gzip JavaScript: at most 200.7 kB without a stated reason.
+- Gzip JavaScript: at most 204.8 kB. The owner accepted this on 28 November 2026: the phase 2 features (keyboard navigation, undo, reminder, last bookcase, shadow fit, adaptive quality) added about 3.75 kB to the main chunk over the 201.03 kB of `main`, and nothing could be trimmed cheaply. A further rise needs a stated gain.
+- Shadow detail on very wide windows: accepted by the owner on 28 November 2026. The fitted shadow frustum keeps the shadow map's world width tied to the visible width, so texels per world unit fall as the window widens (about 65 at 1280 px, 53 at 1920 px, 42 at 2560 px at 2048, half that at the 1024 tier). Nothing clips. "Shadows unchanged on the high tier" holds at about 1280 px only; adaptive quality governs the cost on wide windows.
 - Frame time at 500 books on a mid-range laptop and on a phone: to be measured, then set.
 - First paint and time to first interactive shelf: to be measured, then set.
 - Texture memory after panning a 500-book wall: to be measured, then set.

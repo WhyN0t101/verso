@@ -1,4 +1,4 @@
-:root{--serif:Literata,Georgia,serif;--sans:"Atkinson Hyperlegible Next",system-ui,sans-serif;--wall:#18272b;--panel:#223439;--oak:#b9824a;--acc:#f2b650;--ink:#eee7d6;--mute:#a7b6b2;--line:rgba(238,231,214,.14);--r:8px;--r-lg:12px;--ctl:36px;--bar-h:64px;--walnut:linear-gradient(180deg,rgba(46,31,20,.92),rgba(27,18,12,.92));--on-acc:#2a1b0c;--danger:#ff9d8f;--tint:var(--panel);color-scheme:dark}
+:root{--serif:Literata,Georgia,serif;--sans:"Atkinson Hyperlegible Next",system-ui,sans-serif;--wall:#18272b;--panel:#223439;--oak:#b9824a;--acc:#f2b650;--ink:#eee7d6;--mute:#a7b6b2;--line:rgba(238,231,214,.14);--r:8px;--r-lg:12px;--ctl:36px;--bar-h:64px;--walnut:linear-gradient(180deg,rgba(46,31,20,.92),rgba(27,18,12,.92));--on-acc:#2a1b0c;--ring-dark:#1a1209;--danger:#ff9d8f;--tint:var(--panel);color-scheme:dark}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;color:var(--ink);font-family:var(--sans);-webkit-tap-highlight-color:transparent}
 body{background:var(--bg,radial-gradient(ellipse at 50% 28%,#2a4348 0%,#18272b 58%,#0f1a1d 100%))}
@@ -28,6 +28,11 @@ canvas#gl.pointer{cursor:pointer}
 .chip.on{color:var(--ink);border-color:var(--ink);background:rgba(238,231,214,.1)}
 input::placeholder,textarea::placeholder{color:var(--mute);opacity:1}
 #q:focus{border-color:var(--acc)}
+/* Previous and next match, with the count: only while a search or a status filter is on. It is not a live region; main.ts announces the count and each match. */
+#searchNav{display:none;align-items:center;gap:6px;flex-shrink:0}
+#bar:has(#q:not(:placeholder-shown)) #searchNav,#bar:has(.statuschip:not(:first-child)[aria-pressed=true]) #searchNav{display:flex}
+#searchCount{min-width:5.5em;text-align:center;font:500 13px var(--sans);color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+#searchNav .btn:disabled{opacity:.45;cursor:default}
 .btn{background:rgba(255,255,255,.07);color:var(--ink);border:1px solid var(--line);border-radius:var(--r);height:var(--ctl);padding:0 14px;font:500 14px var(--sans);cursor:pointer;white-space:nowrap}
 .btn:hover{background:rgba(255,255,255,.14)}
 .btn.primary{background:var(--acc);color:var(--on-acc);border-color:var(--acc);font-weight:600}
@@ -89,12 +94,15 @@ h3{font:600 15px var(--serif);color:var(--ink);margin:26px 0 8px;padding-bottom:
 }
 .two{display:grid;grid-template-columns:1fr 110px;gap:10px}
 #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);z-index:40;background:var(--panel);border:1px solid var(--line);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;max-width:92vw;text-align:center}
+#toast{width:max-content}
 #toast.show{opacity:1;transform:translate(-50%,0)}
-#listView{position:fixed;inset:0;z-index:3;overflow-y:auto;padding:72px 16px 24px;display:flex;flex-direction:column;gap:6px;max-width:720px;margin:0 auto}
+#listView{position:fixed;inset:0;z-index:3;overflow-y:auto;padding:calc(var(--bar-h) + 8px) 16px 24px;display:flex;flex-direction:column;gap:6px;max-width:720px;margin:0 auto}
 .list-row{width:100%;display:grid;grid-template-columns:1fr auto;gap:2px 12px;text-align:left;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;color:var(--ink);font:500 14px var(--sans);cursor:pointer}
 .list-row:hover{background:rgba(255,255,255,.11)}
+/* The open book: a bar down the left edge (a shape, not only a colour) plus the accent border. */
+.list-row[aria-current=true]{border-color:var(--acc);background:rgba(242,182,80,.16);box-shadow:inset 5px 0 0 var(--acc)}
 .list-title{font:700 17px var(--serif)}
-.list-meta{grid-column:1;color:var(--mute)}
+.list-meta{grid-column:1;color:var(--ink);font-weight:400}
 .list-stars{grid-row:1/3;grid-column:2;color:var(--acc);align-self:center}
 .list-empty{color:var(--mute);text-align:center;margin-top:40px}
 .status{font-size:13px;color:var(--mute);margin:8px 0 0}
@@ -121,6 +129,8 @@ label.btn{display:inline-flex;align-items:center;margin:0;text-transform:none;le
 @media (max-width:480px){
   /* The brand gives way so search keeps a usable width next to the status filter. */
   .brand{display:none}
+  /* The result stepper sits on its own line under the filter, and carries the count. */
+  #searchNav{order:7;width:100%}
   #q{margin-left:0;padding:10px 12px}
 
 }
@@ -143,6 +153,8 @@ body.list-mode #sections,body.list-mode #sectionBar,body.list-mode #sectionSheet
   #sections{display:none}
   #sectionBar{display:block}
   #hint{bottom:62px}
+  /* Above the section bar, so a toast never hides it. */
+  #toast{bottom:72px}
 }
 @media (min-width:1001px){#sectionSheet{display:none!important}}
 @media (max-width:760px){body.book-open #sectionBar,body.book-open #sectionSheet{display:none!important}}
@@ -155,6 +167,13 @@ body.list-mode #sections,body.list-mode #sectionBar,body.list-mode #sectionSheet
 
 /* One focus ring for everything, in the lamp colour. */
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+/* The canvas fills the window, so the default ring would sit outside it. The ring is drawn inside as two bands, dark outside and gold inside, so one of them shows against any wall, pale or dark. */
+canvas#gl:focus-visible{outline:none}
+body:has(canvas#gl:focus-visible)::after{content:"";position:fixed;inset:0;z-index:50;pointer-events:none;box-shadow:inset 0 0 0 3px var(--ring-dark),inset 0 0 0 6px var(--acc)}
+/* The panel's tint can be a light yellow, where the gold ring falls just under 3:1; the page ink ring does not. */
+#close:focus-visible{outline-color:var(--ink)}
+/* Shown by index.html from first paint until the fonts and the shelf are ready, then removed by main.ts. */
+#loading{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:var(--r);padding:10px 18px;font:500 15px var(--sans);pointer-events:none}
 html{scrollbar-color:#3d5a60 transparent;scrollbar-width:thin}
 #q,.card input,.card textarea,#pNotes,#pFinished{color-scheme:dark}
 input[type=search]::-webkit-search-cancel-button{filter:invert(.85)}
@@ -173,3 +192,16 @@ input[type=search]::-webkit-search-cancel-button{filter:invert(.85)}
 .section-toggle:hover{color:var(--ink)}
 .section-sub{list-style:none;margin:0 0 4px 10px;padding:0 0 0 6px;border-left:1px solid var(--line)}
 .section-subitem{font-size:14px;padding:5px 10px}
+
+/* Touch screens: every control is at least 44 px (WCAG 2.5.5), so a thumb does not hit its neighbour. */
+@media (pointer:coarse){
+  :root{--ctl:44px;--bar-h:72px}
+  #close{width:44px;height:44px}
+  #pStars button{min-width:44px;min-height:44px}
+  #sectionCurrent,.chip,.section-toggle,.section-item,.section-subitem,.card input,.card select{min-height:44px}
+  #menu button{padding:13px 12px}
+  .toast-btn{min-height:44px;min-width:44px;padding:0 8px}
+}
+@media (pointer:coarse) and (max-width:760px){
+  :root{--bar-h:116px}
+}

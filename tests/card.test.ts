@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {tintFor} from '../src/scene/tint';
 import {largeCover} from '../src/covers';
-import {cardQuote, fitCover, type FitInput} from '../src/export/layout';
+import {cardQuote, centerOffset, fitCover, type FitInput} from '../src/export/layout';
 import {THEMES, themeById} from '../src/export/themes';
 
 const base: FitInput = {top: 150, bottom: 1212, fixedBelow: 400, quoteLineH: 52, wantLines: 7, minCover: 420, idealCover: 540, maxCover: 650};
@@ -53,5 +53,17 @@ describe('tintFor', () => {
   });
   it('never dims the pulled-out book, even when it misses the filter', () => {
     expect(tintFor({isSelected: true, anySelected: true, filtering: true, matches: false})).toBe(0xffffff);
+  });
+});
+
+describe('centerOffset', () => {
+  it('puts half of the free space above the content, so the free space is split evenly', () => {
+    const offset = centerOffset(200, 1000, 500);
+    expect(offset).toBe(150);
+    expect(200 + offset - 200).toBe(1000 - (200 + offset + 500));
+  });
+  it('never moves content up, however full the card is', () => {
+    expect(centerOffset(200, 1000, 800)).toBe(0);
+    expect(centerOffset(200, 1000, 5000)).toBe(0);
   });
 });

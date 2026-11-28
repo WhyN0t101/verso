@@ -19,6 +19,9 @@ let current: Book | null = null;
 let delArm = false;
 let delTimer = 0;
 let saveTimer = 0;
+let notesPending = false;
+/** What had focus when the panel opened, to give it back on close. */
+let opener: HTMLElement | null = null;
 
 function renderStars(b: Book): void {
   const box = $('pStars');
@@ -67,6 +70,14 @@ function renderStatus(b: Book): void {
   input.value = b.finishedOn ?? '';
 }
 
+/** Saves typed notes now if a save is waiting for the pause to end. */
+function flushNotes(): void {
+  if (!notesPending) return;
+  notesPending = false;
+  clearTimeout(saveTimer);
+  hooks.onChange();
+}
+
 function resetDelete(): void {
   delArm = false;
   clearTimeout(delTimer);
@@ -81,8 +92,11 @@ export function initPanel(h: PanelHooks): void {
     if (!current) return;
     current.notes = notes.value;
     clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(h.onChange, 300);
+    notesPending = true;
+    saveTimer = window.setTimeout(flushNotes, 300);
   });
+  // Closing the tab inside the 300 ms pause would lose the last words typed.
+  addEventListener('pagehide', flushNotes);
   const finished = $<HTMLInputElement>('pFinished');
   finished.addEventListener('change', () => {
     if (!current || current.status !== 'finished') return;
@@ -126,13 +140,33 @@ export function fillPanel(b: Book): void {
   renderStatus(b);
 }
 
-export function showPanel(b: Book): void {
+/**
+ * Opens the panel on a book. With `focus` (list opens) keyboard focus moves to the Close button and the element that had it is remembered,
+ * so closing puts focus back there if it is still in the panel: a keyboard user who opened a book from the list lands in the panel, not 500 rows away.
+ * Pointer taps on the canvas and shelf keyboard moves pass `focus = false`: focus stays where the arrow keys work.
+ */
+export function showPanel(b: Book, focus = true): void {
+  const wasOpen = panel.classList.contains('open');
   fillPanel(b);
   panel.classList.add('open');
+  if (!focus) return;
+  if (!wasOpen) {
+    const active = document.activeElement;
+    opener = active instanceof HTMLElement && active !== document.body ? active : null;
+  }
+  $('close').focus();
 }
 
 export function hidePanel(): void {
   current = null;
   panel.classList.remove('open');
   resetDelete();
+  const back = opener;
+  opener = null;
+  // Give focus back only if it is still where the panel put it (inside the panel) or nowhere (body). If the person has since moved to
+  // another field, for example the search box that closed this panel by typing, that field keeps it.
+  const now = document.activeElement;
+  const stillHere = !now || now === document.body || panel.contains(now);
+  // The opener may also be gone (the list was redrawn while the panel was open); then focus stays where the browser put it.
+  if (back?.isConnected && stillHere) back.focus();
 }
