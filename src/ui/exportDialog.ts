@@ -128,4 +128,8 @@ export function initExport(): void {
 
 export function closeExport(): void {
   $('export').classList.add('hidden');
+  // A render still in flight must not store a card nobody will see, and the finished one frees its blob URL.
+  renderId++;
+  slot.clear();
+  $<HTMLImageElement>('exImg').removeAttribute('src');
 }
