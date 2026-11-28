@@ -60,18 +60,21 @@ src/api.ts      browser client for the Worker's API
 src/covers.ts   cover loading (own-origin proxy, request sharing, two lanes) and dominant colour
 src/toneQueue.ts  background queue that fills in the colour of covers that have none
 src/state.ts    the one shared state object, and persisting it
-src/search.ts   the search and status filter
-src/data/       book model, storage, settings, backup/import, bulk delete
+src/search.ts   the search and status filter, match stepping and labels
+src/errors.ts   wording for failed requests (offline first)
+src/keymap.ts   which key presses belong to the shelf, and the undo shortcut
+src/data/       book model, storage, settings, backup/import, bulk delete, backupReminder.ts (when to remind), viewMemory.ts (last bookcase)
 src/scene/      Three.js wall. shelf.ts wires the parts: loop.ts (sleeping frame loop), camera.ts (rig, framing), picking.ts (pointer gestures),
                 wood.ts (bookcase wood), wallBuild.ts (bookcases and books), bookTextures.ts (spines, covers, fades), bookMotion.ts (per-book frame step),
                 entry.ts (one book on the wall), faces.ts (book face packing), plate.ts (fascia plate layout), wall.ts (pure layout and camera targeting),
                 room.ts (floor, lamps, props), assets.ts (glTF loader), tint.ts (dimming), shadow.ts (shadow frustum fit and map size),
-                quality.ts (adaptive quality, switch ADAPTIVE_QUALITY), uploadBudget.ts (per-frame texture upload pool)
+                quality.ts (adaptive quality, switch ADAPTIVE_QUALITY), uploadBudget.ts (per-frame texture upload pool), nav.ts (keyboard moves between books)
 src/textures/   canvas drawing for spines and generated covers
 src/export/     export card drawing
-src/ui/         panel, add/edit form, export dialog, style dialog, jump list, select mode, list view
+src/ui/         panel, add/edit form, export dialog, style dialog, jump list, select mode, list view, announce.ts (screen reader live region)
 src/dev/        generated test shelf and the measuring helpers behind window.__verso (dev only)
 scripts/        dev.mjs (Vite and Worker together), perf.mjs (headless measurement), perf-ceilings.json
+.github/workflows/  ci.yml (typecheck, test, build) and perf.yml (performance budget)
 public/         favicon, CC0 photo textures and glTF models (CREDITS.md in each folder)
 tests/          Vitest unit tests; tests/helpers/fakeDom.ts is a minimal stand-in for the DOM
 docs/           design notes and plans

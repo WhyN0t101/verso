@@ -1,6 +1,6 @@
 # Plan: splitting `createShelf` (not done)
 
-Status: plan only. `createShelf` in `src/scene/shelf.ts` is about 450 lines. It was judged too risky to split without a net: it needs a WebGL context, and the only guard today is the draw, texture and idle counts from `scripts/perf.mjs`, which say nothing about camera, hover, selection or search behaviour.
+Status: plan only. `createShelf` in `src/scene/shelf.ts` is about 420 lines. It was judged too risky to split without a net: it needs a WebGL context, and the only guard today is the draw, texture and idle counts from `scripts/perf.mjs`, which say nothing about camera, hover, selection or search behaviour.
 
 ## What is already out
 
