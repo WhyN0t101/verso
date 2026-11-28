@@ -8,6 +8,7 @@ import {spawn} from 'node:child_process';
 import {existsSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {checkCeilings, elapsed, settleStep} from './perfLogic.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -25,6 +26,17 @@ const extra = opt('eval', '');
 const width = Number(opt('width', '1280'));
 const height = Number(opt('height', '800'));
 const softwareGl = args.includes('--software-gl');
+// --counts-only skips the frame timing (benchMs): CI checks counts and idle, not speed, and timing is what a slow software renderer cannot afford.
+const countsOnly = args.includes('--counts-only');
+const throttle = Number(opt('throttle', '1'));
+/** Seconds one page load may take, settle included; a page over it fails the run and names its phase. */
+const PAGE_BUDGET_MS = Number(opt('page-budget', '90')) * 1000;
+const FRAMES_PER_STEP = 8;
+const SETTLE_SLEEP_MS = 500;
+const T0 = Date.now();
+/** What the script is doing, for the failure message of a timeout. */
+let phase = 'start';
+const log = (msg) => console.log(`[${elapsed(T0)}s] ${msg}`);
 
 const CANDIDATES = [
   process.env.CHROME_PATH,
@@ -51,7 +63,7 @@ process.on('exit', stop);
 // A hung page or browser must fail the run, not hang the CI job.
 const TIMEOUT_MS = Number(opt('timeout', '240')) * 1000;
 setTimeout(() => {
-  console.error(`perf.mjs: no result after ${TIMEOUT_MS / 1000} s, giving up`);
+  console.error(`perf.mjs: no result after ${TIMEOUT_MS / 1000} s, giving up; last phase: ${phase}`);
   stop();
   process.exit(2);
 }, TIMEOUT_MS).unref();
@@ -94,39 +106,79 @@ const evaluate = async (expression) => {
 };
 
 await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
+// --throttle N slows the page's CPU N times (CDP), to rehearse a small CI runner.
+if (throttle > 1) await send('Emulation.setCPUThrottlingRate', {rate: throttle});
 
-// Settles the shelf (spine textures arrive over several frames), then reads one non-shadow frame's counts.
-const SETTLE = `(async () => {
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Runs one page's work under its own budget; on overrun the failure names the phase it was in. */
+function withBudget(label, work) {
+  let timer;
+  const over = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} took more than ${PAGE_BUDGET_MS / 1000} s, in phase "${phase}"`)), PAGE_BUDGET_MS);
+  });
+  return Promise.race([work(), over]).finally(() => clearTimeout(timer));
+}
+
+/** One page load: wait for the shelf, settle it, read the counts, then (unless --counts-only) time frames, then sample idle. */
+async function measure(n, run) {
+  const label = `${n} books run ${run}`;
+  phase = `${label}: navigate`;
+  log(phase);
+  await send('Page.navigate', {url: `${base}/?books=${n}`});
+
   // The dev build needs a cold Vite transform on a fresh runner: wait for the shelf, not a fixed time.
-  for (let i = 0; i < 120 && !window.__verso; i++) await sleep(250);
-  const v = window.__verso;
-  if (!v) {
-    const list = document.body && document.body.classList.contains('list-mode');
-    throw new Error(list ? 'window.__verso is missing and the page is in list view: WebGL is not available in this browser (try --software-gl)' : 'window.__verso did not appear within 30 s: the dev build did not start the shelf');
+  phase = `${label}: wait for the shelf`;
+  for (let i = 0; !(await evaluate('!!window.__verso')); i++) {
+    if (i >= 120) {
+      const list = await evaluate("!!document.body && document.body.classList.contains('list-mode')");
+      throw new Error(list ? 'window.__verso is missing and the page is in list view: WebGL is not available in this browser (try --software-gl)' : 'window.__verso did not appear within 30 s: the dev build did not start the shelf');
+    }
+    await sleep(250);
   }
-  // Settled means idle on two checks 750 ms apart: models and covers arrive late and wake the loop once, and on slow software GL that can be
-  // seconds after the first idle, which would otherwise land inside the idle measurement.
-  let quiet = 0;
-  for (let i = 0; i < 80 && quiet < 2; i++) { v.frames(500); await sleep(750); quiet = v.idle() ? quiet + 1 : 0; }
-  v.frames(5);
-  v.benchMs(1);
-  const stats = v.stats();
-  return {stats, ms: v.benchMs(10), msShadow: v.benchMs(5, true), idle: v.idle(), raf: await v.idleRafPerSec(3000)};
-})()`;
+  log(`${label}: shelf is up`);
+
+  // Settled means idle on two checks in a row: late models and covers wake the loop once, and on slow software GL that can land
+  // seconds after the first idle, inside the idle measurement. A few frames per step keep each call short on a slow renderer.
+  phase = `${label}: settle`;
+  let state = {quiet: 0, done: false, giveUp: false};
+  for (let step = 0; !state.done; step++) {
+    const ran = await evaluate(`window.__verso.frames(${FRAMES_PER_STEP})`);
+    await sleep(SETTLE_SLEEP_MS);
+    state = settleStep({idle: await evaluate('window.__verso.idle()'), quiet: state.quiet, step});
+    if (step % 5 === 0 || state.done) log(`${label}: settle step ${step}, ${ran} frames, quiet ${state.quiet}`);
+    if (state.giveUp && !state.done) throw new Error(`${label}: the shelf did not settle after ${step + 1} steps`);
+  }
+
+  // benchMs(1) is one plain render, so stats() reads a non-shadow frame (a shadow frame reads about twice the draw calls).
+  phase = `${label}: counts`;
+  const stats = await evaluate('(() => { const v = window.__verso; v.frames(5); v.benchMs(1); return v.stats(); })()');
+  let ms = NaN;
+  let msShadow = NaN;
+  if (!countsOnly) {
+    phase = `${label}: frame timing`;
+    ms = await evaluate('window.__verso.benchMs(10)');
+    msShadow = await evaluate('window.__verso.benchMs(5, true)');
+  }
+  phase = `${label}: idle sample`;
+  const idle = await evaluate('window.__verso.idle()');
+  const raf = await evaluate('window.__verso.idleRafPerSec(3000)');
+  if (extra) log(`${label}, ${extra}: ${JSON.stringify(await evaluate(extra))}`);
+  if (shot && run === 0) {
+    const data = await evaluate('window.__verso.snapshot()');
+    writeFileSync(`${shot}-${n}.png`, Buffer.from(data.split(',')[1], 'base64'));
+  }
+  log(`${label}: done`);
+  return {books: n, run, draws: stats.calls, triangles: stats.triangles, geometries: stats.geometries, geometryMB: +(stats.geometryBytes / 1048576).toFixed(2), textures: stats.textures, ms: +ms.toFixed(1), msShadow: +msShadow.toFixed(1), idle, rafPerSec: raf};
+}
 
 const results = [];
-for (const n of counts) {
-  for (let run = 0; run < runs; run++) {
-    await send('Page.navigate', {url: `${base}/?books=${n}`});
-    const r = await evaluate(SETTLE);
-    if (extra) console.log(`${n} books, ${extra}:`, JSON.stringify(await evaluate(extra)));
-    if (shot && run === 0) {
-      const data = await evaluate('window.__verso.snapshot()');
-      writeFileSync(`${shot}-${n}.png`, Buffer.from(data.split(',')[1], 'base64'));
-    }
-    results.push({books: n, run, draws: r.stats.calls, triangles: r.stats.triangles, geometries: r.stats.geometries, geometryMB: +(r.stats.geometryBytes / 1048576).toFixed(2), textures: r.stats.textures, ms: +r.ms.toFixed(1), msShadow: +r.msShadow.toFixed(1), idle: r.idle, rafPerSec: r.raf});
-  }
+try {
+  for (const n of counts) for (let run = 0; run < runs; run++) results.push(await withBudget(`${n} books run ${run}`, () => measure(n, run)));
+} catch (err) {
+  console.error(`perf.mjs: ${err instanceof Error ? err.message : err}`);
+  stop();
+  process.exit(2);
 }
 console.table(results);
 stop();
@@ -134,14 +186,7 @@ ws.close();
 
 if (check) {
   const ceilings = JSON.parse(readFileSync(new URL('./perf-ceilings.json', import.meta.url), 'utf8'));
-  const failures = counts.flatMap((n) => {
-    const c = ceilings[String(n)];
-    if (!c) return [`${n} books: no ceilings in perf-ceilings.json; add them (a count without ceilings would not be checked)`];
-    const rows = results.filter((r) => r.books === n);
-    const bad = ['draws', 'triangles', 'geometries', 'textures'].map((k) => [k, Math.min(...rows.map((r) => r[k]))]).filter(([k, v]) => v > c[k]).map(([k, v]) => `${n} books: ${k} ${v} (lowest of ${rows.length} runs) > ${c[k]}`);
-    for (const r of rows) if (r.rafPerSec !== 0 || !r.idle) bad.push(`${n} books run ${r.run}: idle rAF/s is ${r.rafPerSec} (idle() ${r.idle}), not 0`);
-    return bad;
-  });
+  const failures = checkCeilings(results, counts, ceilings);
   if (failures.length) {
     console.error(failures.join('\n'));
     process.exit(1);

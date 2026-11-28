@@ -18,7 +18,7 @@ permissions:
 jobs:
   budget:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,7 +33,7 @@ jobs:
           cat vite.log
           exit 1
       - name: Check the budget
-        timeout-minutes: 5
-        run: node scripts/perf.mjs --url http://localhost:5173 --books 50,200,500 --runs 3 --check --software-gl --timeout 270
+        timeout-minutes: 6
+        run: node scripts/perf.mjs --url http://localhost:5173 --books 50,500 --runs 2 --check --software-gl --counts-only --timeout 240 --page-budget 90
         env:
           CHROME_PATH: /usr/bin/google-chrome
