@@ -76,14 +76,15 @@ Cautions where the skills disagree with this project:
 - `majidmanzarpour/threejs-qa-release` is built for games, relies on a packaged inspection script and force-install commands, and is too heavy here. Do not run it.
 - Skip the skills on R3F, shaders, postprocessing, animation, WebGPU and game systems; they do not apply to this app.
 
-## Targets (proposed; the owner confirms before work starts)
+## Targets (confirmed by the owner, with the two exceptions below)
 
 "Smooth" needs numbers. The first four are today's measured values at 500 books with default settings (second audit, November 2026, software rendering), proposed as ceilings that must not rise. The rest are to be measured in Part A and then agreed.
 
 - Idle `requestAnimationFrame` callbacks per second: 0.
 - Draw calls at 500 books: at most 503. At 60 books: at most 255.
 - Textures at 500 books: at most 130.
-- Gzip JavaScript: at most 200.7 kB without a stated reason.
+- Gzip JavaScript: at most 204.8 kB. The owner accepted this on 28 November 2026: the phase 2 features (keyboard navigation, undo, reminder, last bookcase, shadow fit, adaptive quality) added about 3.75 kB to the main chunk over the 201.03 kB of `main`, and nothing could be trimmed cheaply. A further rise needs a stated gain.
+- Shadow detail on very wide windows: accepted by the owner on 28 November 2026. The fitted shadow frustum keeps the shadow map's world width tied to the visible width, so texels per world unit fall as the window widens (about 65 at 1280 px, 53 at 1920 px, 42 at 2560 px at 2048, half that at the 1024 tier). Nothing clips. "Shadows unchanged on the high tier" holds at about 1280 px only; adaptive quality governs the cost on wide windows.
 - Frame time at 500 books on a mid-range laptop and on a phone: to be measured, then set.
 - First paint and time to first interactive shelf: to be measured, then set.
 - Texture memory after panning a 500-book wall: to be measured, then set.
