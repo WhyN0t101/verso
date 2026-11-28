@@ -25,3 +25,10 @@ export function countLabel(shown: number, total: number, filtering: boolean): st
   const noun = (n: number): string => `${n} ${n === 1 ? 'book' : 'books'}`;
   return filtering ? `${shown} of ${noun(total)}` : noun(total);
 }
+
+/** "No matches", "10 matches", or "3 of 10" when one of the matches is the open book. Empty when no filter is on. */
+export function matchLabel(total: number, position: number, filtering: boolean): string {
+  if (!filtering) return '';
+  if (total === 0) return 'No matches';
+  return position >= 0 ? `${position + 1} of ${total}` : `${total} ${total === 1 ? 'match' : 'matches'}`;
+}

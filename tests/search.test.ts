@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {countLabel, matches, stepMatch} from '../src/search';
+import {countLabel, matchLabel, matches, stepMatch} from '../src/search';
 import type {Book} from '../src/types';
 
 const b = {title: 'The Left Hand of Darkness', author: 'Ursula K. Le Guin', genre: 'Science fiction'} as Book;
@@ -56,5 +56,15 @@ describe('countLabel', () => {
     expect(countLabel(1, 1, false)).toBe('1 book');
     expect(countLabel(3, 500, true)).toBe('3 of 500 books');
     expect(countLabel(0, 12, true)).toBe('0 of 12 books');
+  });
+});
+
+describe('matchLabel', () => {
+  it('is empty without a filter, says when nothing matches, and shows the position of the open match', () => {
+    expect(matchLabel(5, -1, false)).toBe('');
+    expect(matchLabel(0, -1, true)).toBe('No matches');
+    expect(matchLabel(10, -1, true)).toBe('10 matches');
+    expect(matchLabel(1, -1, true)).toBe('1 match');
+    expect(matchLabel(10, 2, true)).toBe('3 of 10');
   });
 });
