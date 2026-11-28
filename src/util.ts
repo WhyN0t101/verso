@@ -47,19 +47,23 @@ export function downloadBlob(blob: Blob, filename: string): void {
 }
 
 let toastTimer = 0;
-/** The action of the toast on screen, if it has one: the keyboard route to Undo. Cleared when the toast goes or is replaced. */
-let pendingAction: (() => void) | null = null;
+/** The action of the toast on screen, if it has one. Cleared when the toast goes or is replaced. */
+let pending: {run: () => void; undo: boolean} | null = null;
 
-/** Runs the action of the toast now on screen (Undo). Returns false when there is none. */
-export function runToastAction(): boolean {
-  const run = pendingAction;
-  if (!run) return false;
-  run();
+/** Takes back the last delete: runs the toast action on screen only when it is an Undo. Other actions (Reload, Back up now) never run from a shortcut. Returns whether it ran. */
+export function runUndoToast(): boolean {
+  if (!pending?.undo) return false;
+  pending.run();
   return true;
 }
 
-/** A toast with one action button, such as Undo. It stays clickable until it fades, and unToastAction reaches it from the keyboard. */
-export function toastAction(msg: string, label: string, onClick: () => void, ms = 8000): void {
+export interface ToastActionOptions {
+  /** This action is an Undo, so Ctrl/Cmd+Z may run it. */
+  undo?: boolean;
+}
+
+/** A toast with one action button, such as Undo. It stays clickable until it fades. Only an `undo` action is reachable from the keyboard shortcut. */
+export function toastAction(msg: string, label: string, onClick: () => void, ms = 8000, opts: ToastActionOptions = {}): void {
   const el = $('toast');
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -68,22 +72,21 @@ export function toastAction(msg: string, label: string, onClick: () => void, ms 
   const run = (): void => {
     el.classList.remove('show', 'action');
     clearTimeout(toastTimer);
-    pendingAction = null;
+    pending = null;
     onClick();
   };
   btn.addEventListener('click', run);
-  pendingAction = run;
+  pending = {run, undo: !!opts.undo};
   el.replaceChildren(document.createTextNode(msg + ' '), btn);
   el.classList.add('show', 'action');
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
     el.classList.remove('show', 'action');
-    pendingAction = null;
+    pending = null;
   }, ms);
 }
-
 export function toast(msg: string): void {
-  pendingAction = null;
+  pending = null;
   const el = $('toast');
   el.textContent = msg;
   el.classList.remove('action');
