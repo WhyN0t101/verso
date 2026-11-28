@@ -66,6 +66,9 @@ export class FakeElement {
     this.children = c;
   }
   focus(): void {}
+  contains(other: unknown): boolean {
+    return other === this || this.children.some((c) => c.contains(other));
+  }
   scrollIntoView(): void {}
   querySelector(): FakeElement | null {
     return null;

@@ -163,6 +163,10 @@ export function hidePanel(): void {
   resetDelete();
   const back = opener;
   opener = null;
-  // The opener may be gone (the list was redrawn while the panel was open); then focus stays where the browser put it.
-  if (back?.isConnected) back.focus();
+  // Give focus back only if it is still where the panel put it (inside the panel) or nowhere (body). If the person has since moved to
+  // another field, for example the search box that closed this panel by typing, that field keeps it.
+  const now = document.activeElement;
+  const stillHere = !now || now === document.body || panel.contains(now);
+  // The opener may also be gone (the list was redrawn while the panel was open); then focus stays where the browser put it.
+  if (back?.isConnected && stillHere) back.focus();
 }

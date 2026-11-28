@@ -140,7 +140,8 @@ function localStorageOrNull(): Pick<Storage, 'getItem' | 'setItem'> {
 shelf = createShelf($<HTMLCanvasElement>('gl'), {
   onPick(id) {
     if (id) {
-      if (id !== state.sel || state.selecting) activate(id);
+      // A pointer tap on the canvas: focus stays on the canvas, where the arrow keys work.
+      if (id !== state.sel || state.selecting) activate(id, false);
     } else if (state.sel) deselect();
   },
   onLongPress: (id) => enterSelect(id),
