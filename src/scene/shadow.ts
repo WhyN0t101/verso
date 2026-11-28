@@ -29,6 +29,8 @@ const EDGE_MARGIN = 1;
  * How far from the nearest bookcase's centre the shadow map must reach in x. The camera sees `camDist * fovT * aspect`
  * to each side at the wall's front plane, and a little more at the back wall (`depth / 2` further away); the map is only
  * re-aimed when the nearest case changes, so the view may sit half a pitch off its centre; the pointer sways the camera.
+ * Trade-off (accepted by the owner): the map covers what is visible, so texels per world unit fall as the window widens, about 65 at
+ * 1280 px, 53 at 1920 px and 42 at 2560 px with the 2048 map, and half of that at the 1024 tier. Adaptive quality governs the cost.
  */
 export function shadowHalfWidth(camDist: number, fovT: number, aspect: number, pitch: number, depth: number): number {
   const seenAtBackWall = (camDist + depth / 2) * fovT * aspect;
