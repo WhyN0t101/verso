@@ -3,7 +3,7 @@ import {fontsReady} from './fonts';
 import {clothReady} from './textures/draw';
 import {state, persist, findBook} from './state';
 import {makeBook, updateBook} from './data/books';
-import {countLabel, stepMatch} from './search';
+import {countLabel, matchLabel, stepMatch} from './search';
 import type {Status} from './types';
 import {$, downloadBlob, toast, toastAction} from './util';
 import {createShelf, type Shelf} from './scene/shelf';
@@ -46,39 +46,49 @@ const tip = $('tip');
 let shelf: Shelf | null = null;
 let listMode = false;
 
-function select(id: string): void {
+/** Opens a book. Shelf arrow-key moves pass focus = false so the arrow keys keep working on the canvas. */
+function select(id: string, focus = true): void {
   const b = findBook(id);
   if (!b) return;
   state.sel = id;
   shelf?.wake();
-  showPanel(b);
+  updateCount();
+  showPanel(b, focus);
   hint.style.opacity = '0';
   tip.style.opacity = '0';
   document.body.classList.add('book-open');
 }
 
 /** A click or tap on a book: opens it, or in Select mode ticks it. */
-function activate(id: string): void {
+function activate(id: string, focus = true): void {
   if (state.selecting) togglePick(id);
-  else select(id);
+  else select(id, focus);
 }
 
 function deselect(): void {
   state.sel = null;
   shelf?.wake();
+  updateCount();
   hidePanel();
   hint.style.opacity = '1';
   document.body.classList.remove('book-open');
 }
 
-/** Everything that depends on the book list: shelf geometry, count, empty state, list rows, genre suggestions. */
-/** The header count: all books, or how many match while a search, status or section filter is on. */
+/** The header count: all books, or how many match while a search, status or section filter is on. Also the match position text. */
 function updateCount(): void {
   const filtering = !!(state.q || state.status || state.section);
-  const shown = filtering ? matchingIds(state.books, state.q, state.status, state.section?.genres ?? null).length : state.books.length;
-  $('count').textContent = countLabel(shown, state.books.length, filtering);
+  const ids = filtering ? matchingIds(state.books, state.q, state.status, state.section?.genres ?? null) : [];
+  $('count').textContent = countLabel(filtering ? ids.length : state.books.length, state.books.length, filtering);
+  // Optional elements the page may provide: #searchCount shows 'No matches', '10 matches' or '3 of 10'; the buttons step through matches.
+  const out = document.getElementById('searchCount');
+  if (out) out.textContent = matchLabel(ids.length, state.sel ? ids.indexOf(state.sel) : -1, filtering);
+  for (const id of ['searchPrev', 'searchNext']) {
+    const btn = document.getElementById(id);
+    if (btn instanceof HTMLButtonElement) btn.disabled = ids.length === 0;
+  }
 }
 
+/** Everything that depends on the book list: shelf geometry, count, empty state, list rows, genre suggestions. */
 function refresh(): void {
   const n = state.books.length;
   updateCount();
@@ -368,18 +378,27 @@ function renderStatusChips(): void {
   }
 }
 
-// Enter opens the next match, Shift+Enter the one before; after the last it wraps round. Focus stays in the field so the next press works.
-$('q').addEventListener('keydown', (ev) => {
-  if (ev.key !== 'Enter' || !(state.q || state.status || state.section)) return;
+/**
+ * Opens the next (dir 1) or previous (-1) match and pans to it; wraps at the ends. Focus is not moved, so the field
+ * or button that asked keeps it and the next press works. Enter and Shift+Enter in the search field call it, and so do
+ * the optional #searchNext and #searchPrev buttons.
+ */
+function goToMatch(dir: 1 | -1): void {
+  if (!(state.q || state.status || state.section)) return;
   const ids = matchingIds(state.books, state.q, state.status, state.section?.genres ?? null);
-  const id = stepMatch(ids, state.sel, ev.shiftKey ? -1 : 1);
+  const id = stepMatch(ids, state.sel, dir);
   const book = findBook(id);
   if (!id || !book) return;
   shelf?.focusBook(id);
-  activate(id);
+  activate(id, false);
   announce(`Match ${ids.indexOf(id) + 1} of ${ids.length}: ${book.title}`);
-  if (ids.length === 1) search.blur();
+}
+$('q').addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Enter') return;
+  goToMatch(ev.shiftKey ? -1 : 1);
 });
+document.getElementById('searchPrev')?.addEventListener('click', () => goToMatch(-1));
+document.getElementById('searchNext')?.addEventListener('click', () => goToMatch(1));
 
 addEventListener('keydown', (ev) => {
   if (ev.key !== 'Escape') return;
@@ -427,7 +446,7 @@ addEventListener('keydown', (ev) => {
     return;
   }
   shelf.focusBook(id);
-  select(id);
+  select(id, false);
   announce(shelf.place(id));
 });
 

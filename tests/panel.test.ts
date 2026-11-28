@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {installFakeDom, type FakeDom, type FakeElement} from './helpers/fakeDom';
+import {FakeElement, installFakeDom, type FakeDom} from './helpers/fakeDom';
 import {makeBook} from '../src/data/books';
 import type {Book} from '../src/types';
 
@@ -13,6 +13,7 @@ beforeEach(() => {
   vi.stubGlobal('window', globalThis);
   pagehide.length = 0;
   vi.stubGlobal('addEventListener', (type: string, fn: () => void) => type === 'pagehide' && pagehide.push(fn));
+  vi.stubGlobal('HTMLElement', FakeElement);
   dom = installFakeDom();
 });
 afterEach(() => {
@@ -142,5 +143,51 @@ describe('book panel', () => {
     expect(hooks.onEdit).not.toHaveBeenCalled();
     expect(hooks.onExport).not.toHaveBeenCalled();
     expect(hooks.onDelete).not.toHaveBeenCalled();
+  });
+
+  it('moves focus to the Close button on open and gives it back to the opener on close', async () => {
+    const {mod} = await setup();
+    mod.hidePanel();
+    const row = new FakeElement('row');
+    const focused: string[] = [];
+    row.focus = () => void focused.push('row');
+    dom.el('close').focus = () => void focused.push('close');
+    (document as unknown as {activeElement: FakeElement}).activeElement = row;
+    mod.showPanel(makeBook({title: 'Dune'}));
+    expect(focused).toEqual(['close']);
+    mod.hidePanel();
+    expect(focused).toEqual(['close', 'row']);
+  });
+
+  it('keeps the first opener when the open book changes, and does not steal focus for shelf keyboard moves', async () => {
+    const {mod} = await setup();
+    mod.hidePanel();
+    const row = new FakeElement('row');
+    const focused: string[] = [];
+    row.focus = () => void focused.push('row');
+    dom.el('close').focus = () => void focused.push('close');
+    (document as unknown as {activeElement: FakeElement}).activeElement = row;
+    mod.showPanel(makeBook({title: 'A'}), false);
+    expect(focused).toEqual([]);
+    mod.hidePanel();
+    expect(focused).toEqual([]);
+    mod.showPanel(makeBook({title: 'A'}));
+    (document as unknown as {activeElement: FakeElement}).activeElement = dom.el('close');
+    mod.showPanel(makeBook({title: 'B'}));
+    mod.hidePanel();
+    expect(focused.filter((f) => f === 'row')).toHaveLength(1);
+  });
+
+  it('does not focus an opener that has left the page', async () => {
+    const {mod} = await setup();
+    mod.hidePanel();
+    const row = new FakeElement('row');
+    const focus = vi.fn();
+    row.focus = focus;
+    (document as unknown as {activeElement: FakeElement}).activeElement = row;
+    mod.showPanel(makeBook({title: 'A'}));
+    row.isConnected = false;
+    mod.hidePanel();
+    expect(focus).not.toHaveBeenCalled();
   });
 });

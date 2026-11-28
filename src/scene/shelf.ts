@@ -8,12 +8,12 @@ import {createFrameTimer, geometryTotals, measureRafRate} from '../dev/stats';
 import {createRoom} from './room';
 import {LEVELS, createGovernor} from './quality';
 import {describePlace, neighbour, type NavKey} from './nav';
-import {SHADOW_SIZES, shadowTierFor, applyFrustum, fitShadowFrustum, resizeShadowMap} from './shadow';
+import {SHADOW_SIZES, shadowHalfWidth, shadowTierFor, applyFrustum, fitShadowFrustum, resizeShadowMap} from './shadow';
 import {createWood} from './wood';
 import {DEPTH, PLINTH_H, createWallBuilder, innerWidthFor, widthBucket} from './wallBuild';
 import {createPicking} from './picking';
 import {stepBook, type MotionContext, type MotionResult} from './bookMotion';
-import {createBookTextures, spineReach} from './bookTextures';
+import {createBookTextures} from './bookTextures';
 import type {Entry} from './entry';
 import {aimCamera, createRig, frameFor, frameSpace, isMobile, placeRig, selectionTarget, stepRig} from './camera';
 import {SETTLE_EPS, approach, createFrameLoop, createRedraw, needsAnotherFrame, wakeOn} from './loop';
@@ -297,7 +297,7 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
       key.target.position.set(cx, 0, 0);
       key.target.updateMatrixWorld();
       // The map covers what the camera can see around this case, not a fixed five cases: more texels where shadows show.
-      const half = spineReach(framing(near).dist, rig.fovT, camera.aspect, pitch) + 1;
+      const half = shadowHalfWidth(framing(near).dist, rig.fovT, camera.aspect, pitch, DEPTH);
       shadowBox.min.x = cx - half;
       shadowBox.max.x = cx + half;
       applyFrustum(key.shadow, fitShadowFrustum(key.position, key.target.position, shadowBox));
@@ -385,6 +385,17 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
         }
         return (performance.now() - t0) / n;
       },
+      /** The shadow camera's bounds and the world box it was fitted to, to check coverage against the view. */
+      shadowInfo: () => ({
+        frustum: {left: key.shadow.camera.left, right: key.shadow.camera.right, top: key.shadow.camera.top, bottom: key.shadow.camera.bottom, near: key.shadow.camera.near, far: key.shadow.camera.far},
+        box: {min: shadowBox.min.toArray(), max: shadowBox.max.toArray()},
+        mapSize: key.shadow.mapSize.x,
+        pitch,
+        dist: rig.dist,
+        fovT: rig.fovT,
+        aspect: camera.aspect,
+        panCur: rig.panCur,
+      }),
       /** Geometry count and bytes per part of the scene, to see where sharing could pay. */
       geometryBreakdown: () => ({books: geometryTotals(bookRoot), bookcases: geometryTotals(frame), decor: geometryTotals(decorRoot)}),
       /** Loses and restores the WebGL context. Resolves with how many frames the loop drew by itself after the restore, and whether a fresh render matches the picture from before the loss. */
