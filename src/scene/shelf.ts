@@ -8,7 +8,7 @@ import {createFrameTimer, geometryTotals, measureRafRate} from '../dev/stats';
 import {createRoom} from './room';
 import {LEVELS, createGovernor} from './quality';
 import {describePlace, neighbour, type NavKey} from './nav';
-import {SHADOW_SIZES, applyFrustum, fitShadowFrustum, resizeShadowMap} from './shadow';
+import {SHADOW_SIZES, shadowTierFor, applyFrustum, fitShadowFrustum, resizeShadowMap} from './shadow';
 import {createWood} from './wood';
 import {DEPTH, PLINTH_H, createWallBuilder, innerWidthFor, widthBucket} from './wallBuild';
 import {createPicking} from './picking';
@@ -81,7 +81,7 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
   // Phones have the densest screens and the weakest GPUs; 1.5 is sharp enough for a shelf.
   const basePixelRatio = Math.min(window.devicePixelRatio || 1, isMobile() ? 1.5 : 2);
   renderer.setPixelRatio(basePixelRatio);
-  const shadowSize: number = SHADOW_SIZES[isMobile() ? 'medium' : 'high'];
+  const shadowSize: number = SHADOW_SIZES[shadowTierFor(isMobile())];
   // Filmic tone mapping that keeps hues: lamp light rolls off into highlights instead of clipping flat.
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.shadowMap.enabled = true;

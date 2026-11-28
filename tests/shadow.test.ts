@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import * as THREE from 'three';
-import {applyFrustum, fitShadowFrustum, resizeShadowMap} from '../src/scene/shadow';
+import {SHADOW_SIZES, applyFrustum, fitShadowFrustum, resizeShadowMap, shadowTierFor} from '../src/scene/shadow';
 
 function lightAt(cx: number): THREE.DirectionalLight {
   const light = new THREE.DirectionalLight();
@@ -42,6 +42,18 @@ describe('fitShadowFrustum', () => {
     const fb = fitShadowFrustum(b.position, b.target.position, moved);
     expect(fb.right - fb.left).toBeCloseTo(fa.right - fa.left, 6);
     expect(fb.far - fb.near).toBeCloseTo(fa.far - fa.near, 6);
+  });
+});
+
+describe('shadowTierFor', () => {
+  it('gives 1024 on mobile and 2048 on desktop', () => {
+    expect(SHADOW_SIZES[shadowTierFor(true, null)]).toBe(1024);
+    expect(SHADOW_SIZES[shadowTierFor(false, null)]).toBe(2048);
+  });
+
+  it('an override wins over the screen', () => {
+    expect(shadowTierFor(true, 'high')).toBe('high');
+    expect(shadowTierFor(false, 'medium')).toBe('medium');
   });
 });
 
