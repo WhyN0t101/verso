@@ -195,7 +195,11 @@ export function dominantTone(img: HTMLImageElement): Tone {
   const g = c.getContext('2d', {willReadFrequently: true});
   if (!g) throw new Error('2D canvas unavailable');
   g.drawImage(img, 0, 0, S, S);
-  const px = g.getImageData(0, 0, S, S).data;
+  return toneFromPixels(g.getImageData(0, 0, S, S).data);
+}
+
+/** The pure part of dominantTone: px is RGBA bytes, row after row. */
+export function toneFromPixels(px: ArrayLike<number>): Tone {
   const weight = new Float64Array(BINS);
   const sx = new Float64Array(BINS);
   const sy = new Float64Array(BINS);
