@@ -11,3 +11,11 @@ describe('index.html live regions', () => {
     expect(tagOf(id)).toMatch(/role="status"/);
   });
 });
+
+describe('index.html names', () => {
+  it('names the book list, which is the keyboard and screen reader twin of the shelf', () => {
+    const tag = tagOf('listView');
+    expect(tag).toMatch(/role="list"/);
+    expect(tag).toMatch(/aria-label="[^"]+"/);
+  });
+});
