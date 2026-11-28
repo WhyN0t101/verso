@@ -20,6 +20,21 @@ export const SHADOW_TIER_OVERRIDE: ShadowTier | null = null;
 /** Phones and narrow windows (the width at which isMobile() is true) get the medium map, everything else the high one. Adaptive quality can still halve either. */
 export const shadowTierFor = (mobile: boolean, override: ShadowTier | null = SHADOW_TIER_OVERRIDE): ShadowTier => override ?? (mobile ? 'medium' : 'high');
 
+/** Camera sway towards the pointer, in world units (aimCamera moves it by up to 0.5). */
+const POINTER_SWAY = 0.5;
+/** Extra world units kept on each side so an edge of the map is never on screen. */
+const EDGE_MARGIN = 1;
+
+/**
+ * How far from the nearest bookcase's centre the shadow map must reach in x. The camera sees `camDist * fovT * aspect`
+ * to each side at the wall's front plane, and a little more at the back wall (`depth / 2` further away); the map is only
+ * re-aimed when the nearest case changes, so the view may sit half a pitch off its centre; the pointer sways the camera.
+ */
+export function shadowHalfWidth(camDist: number, fovT: number, aspect: number, pitch: number, depth: number): number {
+  const seenAtBackWall = (camDist + depth / 2) * fovT * aspect;
+  return seenAtBackWall + pitch * 0.5 + POINTER_SWAY + EDGE_MARGIN;
+}
+
 /** Casters this far (world units) in front of the box along the light direction still cast into it. */
 const NEAR_MARGIN = 3;
 const FAR_MARGIN = 1;

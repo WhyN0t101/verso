@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import * as THREE from 'three';
-import {SHADOW_SIZES, applyFrustum, fitShadowFrustum, resizeShadowMap, shadowTierFor} from '../src/scene/shadow';
+import {SHADOW_SIZES, shadowHalfWidth, applyFrustum, fitShadowFrustum, resizeShadowMap, shadowTierFor} from '../src/scene/shadow';
 
 function lightAt(cx: number): THREE.DirectionalLight {
   const light = new THREE.DirectionalLight();
@@ -70,5 +70,29 @@ describe('resizeShadowMap', () => {
     expect(disposed).toBe(1);
     expect(shadow.map).toBeNull();
     expect(shadow.mapSize.x).toBe(1024);
+  });
+});
+
+describe('shadowHalfWidth', () => {
+  const fovT = Math.tan(THREE.MathUtils.degToRad(38 / 2));
+  const pitch = 5.48;
+  const depth = 1.7;
+
+  it('reaches past the whole visible width at every window shape, even with the view half a case off centre', () => {
+    for (const [w, h, dist] of [[375, 812, 14], [1280, 800, 15], [1920, 1080, 17], [2560, 900, 21]] as const) {
+      const aspect = w / h;
+      // The widest the camera can see at the back wall, with the pointer sway and a half-pitch offset from the case centre.
+      const visible = (dist + depth / 2) * fovT * aspect + 0.5;
+      expect(shadowHalfWidth(dist, fovT, aspect, pitch, depth)).toBeGreaterThanOrEqual(visible + pitch * 0.5);
+    }
+  });
+
+  it('grows with the aspect ratio, so a wide window gets a wider map than a tall one', () => {
+    expect(shadowHalfWidth(20, fovT, 2.84, pitch, depth)).toBeGreaterThan(shadowHalfWidth(20, fovT, 0.46, pitch, depth));
+  });
+
+  it('covers more than the five fixed cases the old fit assumed when the window is wide enough to show more', () => {
+    const half = shadowHalfWidth(21, fovT, 2560 / 900, pitch, depth);
+    expect(half).toBeGreaterThan((5 * pitch) / 2);
   });
 });
