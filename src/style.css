@@ -173,3 +173,15 @@ input[type=search]::-webkit-search-cancel-button{filter:invert(.85)}
 .section-toggle:hover{color:var(--ink)}
 .section-sub{list-style:none;margin:0 0 4px 10px;padding:0 0 0 6px;border-left:1px solid var(--line)}
 .section-subitem{font-size:14px;padding:5px 10px}
+
+/* Touch screens: every control is at least 44 px (WCAG 2.5.5), so a thumb does not hit its neighbour. */
+@media (pointer:coarse){
+  :root{--ctl:44px;--bar-h:72px}
+  #close{width:44px;height:44px}
+  #pStars button{min-width:44px;min-height:44px}
+  #sectionCurrent,.chip,.section-toggle,.section-item,.section-subitem,.card input,.card select{min-height:44px}
+  #menu button{padding:13px 12px}
+}
+@media (pointer:coarse) and (max-width:760px){
+  :root{--bar-h:116px}
+}
