@@ -60,6 +60,8 @@ export function runUndoToast(): boolean {
 export interface ToastActionOptions {
   /** This action is an Undo, so Ctrl/Cmd+Z may run it. */
   undo?: boolean;
+  /** Value for aria-keyshortcuts on the button, for example "Control+Z". */
+  keys?: string;
 }
 
 /** A toast with one action button, such as Undo. It stays clickable until it fades. Only an `undo` action is reachable from the keyboard shortcut. */
@@ -69,6 +71,7 @@ export function toastAction(msg: string, label: string, onClick: () => void, ms 
   btn.type = 'button';
   btn.className = 'toast-btn';
   btn.textContent = label;
+  if (opts.keys) btn.setAttribute('aria-keyshortcuts', opts.keys);
   const run = (): void => {
     el.classList.remove('show', 'action');
     clearTimeout(toastTimer);

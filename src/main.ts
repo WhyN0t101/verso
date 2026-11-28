@@ -22,7 +22,7 @@ import {applyImport, buildBackup, parseBackup} from './data/backup';
 import {createReminder} from './data/backupReminder';
 import {readLastCase, saveLastCase} from './data/viewMemory';
 import {announce} from './ui/announce';
-import {isUndoShortcut, keyTargetOf, shelfKeyAction} from './keymap';
+import {isUndoShortcut, keyTargetOf, shelfKeyAction, undoButton} from './keymap';
 
 // First paint must not wait for fonts or the cloth photo, so the page says what it is doing while they load. A static #loading in index.html wins over this one.
 const loadingNote = document.getElementById('loading') ?? document.body.appendChild(Object.assign(document.createElement('div'), {id: 'loading', textContent: 'Loading your shelf…'}));
@@ -117,11 +117,12 @@ function deleteWithUndo(ids: ReadonlySet<string>): void {
   state.books = books;
   persist();
   refresh();
-  toastAction(`Deleted ${removed.length} ${removed.length === 1 ? 'book' : 'books'}.`, 'Undo', () => {
+  const {label, keys} = undoButton(navigator.platform, matchMedia('(pointer: coarse)').matches);
+  toastAction(`Deleted ${removed.length} ${removed.length === 1 ? 'book' : 'books'}.`, label, () => {
     state.books = restoreBooks(state.books, removed);
     persist();
     refresh();
-  }, 8000, {undo: true});
+  }, 8000, {undo: true, keys});
 }
 
 /** Where the person left off; the first view event is the wall being built, not a move, so it is not stored. */

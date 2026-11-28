@@ -72,4 +72,13 @@ describe('toast actions from the keyboard', () => {
     expect(runUndoToast()).toBe(false);
     expect(undo).not.toHaveBeenCalled();
   });
+
+  it('puts aria-keyshortcuts on the button when given', async () => {
+    const dom = installFakeDom();
+    const {toastAction} = await import('../src/util');
+    toastAction('Deleted 1 book.', 'Undo (Ctrl+Z)', vi.fn(), 8000, {undo: true, keys: 'Control+Z'});
+    const btn = dom.el('toast').children.find((c) => c.className === 'toast-btn');
+    expect(btn?.getAttribute('aria-keyshortcuts')).toBe('Control+Z');
+    expect(btn?.textContent).toBe('Undo (Ctrl+Z)');
+  });
 });
