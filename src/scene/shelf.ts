@@ -16,7 +16,7 @@ import {stepBook, type MotionContext, type MotionResult} from './bookMotion';
 import {createBookTextures, spineReach} from './bookTextures';
 import type {Entry} from './entry';
 import {aimCamera, createRig, frameFor, frameSpace, isMobile, placeRig, selectionTarget, stepRig} from './camera';
-import {SETTLE_EPS, approach, createFrameLoop, needsAnotherFrame, wakeOn} from './loop';
+import {SETTLE_EPS, approach, createFrameLoop, createRedraw, needsAnotherFrame, wakeOn} from './loop';
 import {caseX, clampCase, fasciaText, firstMatchCase, layoutWall, nearestCase, type SectionInfo, type Wall} from './wall';
 
 export interface ShelfHooks {
@@ -88,9 +88,6 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
   // Books rarely move, and the shadow pass redraws every book, so it only runs when something changed.
   renderer.shadowMap.autoUpdate = false;
 
-  /** Set whenever something outside the animation loop changes what is on screen. */
-  let force = true;
-  let last = performance.now();
   // The loop sleeps when the picture is final and wakes on input or any change; see tick().
   const frameTimer = createFrameTimer();
   /** One tick, timed. Only ticks that drew count: the last one before sleep draws nothing and would pull the average down. */
@@ -120,16 +117,8 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
     dirty();
   }
   const loop = createFrameLoop(timedTick);
-  /** Starts the loop if it sleeps. The clock restarts so the first frame after a rest is not one long step. */
-  function wake(): void {
-    if (!loop.running()) last = performance.now();
-    loop.wake();
-  }
-  /** Something changed what is on screen: draw once more, and make sure the loop is awake to do it. */
-  function dirty(): void {
-    force = true;
-    wake();
-  }
+  const redraw = createRedraw(loop);
+  const {wake, dirty} = redraw;
   let filterKey = '';
   let shadowDirty = false;
   let prevSel: Entry | undefined;
@@ -287,8 +276,7 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
   function tick(): boolean {
     if (!visible) return false;
     const now = performance.now();
-    const dt = Math.min((now - last) / 1000, 0.05);
-    last = now;
+    const dt = redraw.lap(now);
     let moved = 0;
     const px = pointer.sx;
     const py = pointer.sy;
@@ -338,12 +326,12 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
     const fading = textures.stepFades(dt);
     moved += fading;
     // An idle shelf costs nothing: draw only while something is still easing or was just changed, then sleep.
-    if (!needsAnotherFrame({moved, forced: force, fades: fading})) {
+    if (!needsAnotherFrame({moved, forced: redraw.forced(), fades: fading})) {
       // About to sleep: no frame will run the timed sweep, so free the spines the camera left behind now.
       textures.release(sel, rig.dist, rig.fovT, camera.aspect, pitch, rig.panCur);
       return false;
     }
-    force = false;
+    redraw.clearForced();
     if (shadowDirty) {
       renderer.shadowMap.needsUpdate = true;
       shadowDirty = false;
@@ -425,7 +413,7 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
       frames: (n: number) => {
         let ran = 0;
         while (ran < n) {
-          last = performance.now() - 16;
+          redraw.setClock(performance.now() - 16);
           ran++;
           if (!timedTick()) break;
         }
@@ -485,7 +473,7 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
       dirty();
       canvas.classList.toggle('hidden', !on);
       if (on) {
-        last = performance.now();
+        redraw.setClock(performance.now());
         onResize();
       }
     },
