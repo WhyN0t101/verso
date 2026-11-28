@@ -7,6 +7,7 @@ import {LIGHTS} from '../presets';
 import {createFrameTimer, geometryTotals, measureRafRate} from '../dev/stats';
 import {createRoom} from './room';
 import {LEVELS, createGovernor} from './quality';
+import {describePlace, neighbour, type NavKey} from './nav';
 import {SHADOW_SIZES, applyFrustum, fitShadowFrustum, resizeShadowMap} from './shadow';
 import {createWood} from './wood';
 import {DEPTH, PLINTH_H, createWallBuilder, innerWidthFor, widthBucket} from './wallBuild';
@@ -52,6 +53,12 @@ export interface Shelf {
   retone(b: Book): void;
   /** Pan to a bookcase by index. */
   focusCase(index: number): void;
+  /** The book a keyboard move leads to from the open book (or from the bookcase in view when none is open), or null at an edge. */
+  neighbour(id: string | null, key: NavKey): string | null;
+  /** Where a book stands, in words, for an announcement. */
+  place(id: string): string;
+  /** Puts the camera on a bookcase at once, without the pan. For restoring where the person left off. */
+  restoreCase(index: number): void;
   /** Starts the frame loop if it is asleep. Call after changing state the shelf reads (selection, search, filter, picks). */
   wake(): void;
   setVisible(on: boolean): void;
@@ -129,7 +136,13 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 120);
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
-  const rig = createRig(camera, matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const rig = createRig(camera, reducedMotion.matches);
+  // The preference can change while the page is open; the camera follows it from the next frame.
+  reducedMotion.addEventListener('change', (ev) => {
+    rig.reducedMotion = ev.matches;
+    wake();
+  });
 
   const hemi = new THREE.HemisphereLight(0xfff0dc, 0x2b1e14, 0.9 * LIGHT_UNIT);
   const key = new THREE.DirectionalLight(0xffe3bd, 0.85 * LIGHT_UNIT);
@@ -447,6 +460,14 @@ export function createShelf(canvas: HTMLCanvasElement, hooks: ShelfHooks): Shelf
     retone(b) {
       const e = entries.get(b.id);
       if (e) textures.retone(e);
+    },
+    neighbour: (id, key) => neighbour(wall, id, key, nearestCase(rig.panTarget, pitch, wall.cases.length)),
+    place: (id) => describePlace(wall, id),
+    restoreCase(index) {
+      rig.panTarget = rig.panCur = caseX(clampCase(index, wall.cases.length), pitch);
+      placeCamera(false);
+      rig.dist = rig.distT;
+      rig.cy = rig.cyT;
     },
     focusCase(index) {
       rig.panTarget = caseX(clampCase(index, wall.cases.length), pitch);
